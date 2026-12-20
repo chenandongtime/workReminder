@@ -13,6 +13,7 @@ namespace WorkReminder
         private readonly ToolTip _tip;
         private readonly List<HitRegion> _hits = new List<HitRegion>();
         private string _hoverId;
+        private HitRegion _pressedRegion;
         private int _scroll;
         private int _maxScroll;
         private Rectangle _viewport;
@@ -110,12 +111,20 @@ namespace WorkReminder
             }
         }
 
-        protected override void OnMouseClick(MouseEventArgs e)
+        protected override void OnMouseDown(MouseEventArgs e)
         {
-            base.OnMouseClick(e);
-            if (e.Button != MouseButtons.Left) return;
-            HitRegion h = HitAt(e.Location);
-            if (h != null && h.Click != null) h.Click();
+            base.OnMouseDown(e);
+            if (e.Button == MouseButtons.Left) _pressedRegion = HitAt(e.Location);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            HitRegion pressed = _pressedRegion;
+            _pressedRegion = null;
+            if (e.Button != MouseButtons.Left || pressed == null || pressed.Click == null) return;
+            HitRegion released = HitAt(e.Location);
+            if (released != null && released.Id == pressed.Id) pressed.Click();
         }
 
         protected override void OnMouseWheel(MouseEventArgs e)
@@ -161,12 +170,16 @@ namespace WorkReminder
             }
             DrawHeader(g, now, today, todayOccs.Count, completedToday, prevOverdue.Count, contentW);
             OccurrenceView next = ScheduleEngine.GetNextUpcoming(data, now);
-            Rectangle hero = new Rectangle(pad, 90, contentW, 154);
-            DrawHero(g, hero, now, today, next, todayOccs.Count, completedToday, prevOverdue.Count, data.Items.Count);
             int top = 268;
             int rightW = 306;
             int gap = 22;
             int leftW = contentW - rightW - gap;
+            // The top band shares its right column with the statistics below: the next timed
+            // appointment on the left, and a live preview of ongoing tasks on the right.
+            Rectangle hero = new Rectangle(pad, 90, leftW, 154);
+            DrawHero(g, hero, now, today, next, todayOccs.Count, completedToday, prevOverdue.Count, data.Items.Count);
+            Rectangle homeTracking = new Rectangle(pad + leftW + gap, 90, rightW, 154);
+            DrawHomeTracking(g, homeTracking, data);
             Rectangle left = new Rectangle(pad, top, leftW, Height - top - 24);
             Rectangle right = new Rectangle(pad + leftW + gap, top, rightW, Height - top - 24);
             DrawTimeline(g, left, now, today, todayOccs, prevOverdue, data);
@@ -208,6 +221,97 @@ namespace WorkReminder
             Ui.Icon(g, Theme.IcoAdd, 9.5f, Color.White, btn.X + 20, btn.Y + 11, 22, 22);
             Ui.Text(g, "新建日程", Theme.Ui(9.5f, true), Color.White, new RectangleF(btn.X + 45, btn.Y, 80, btn.Height), StringAlignment.Near, StringAlignment.Center, false);
             AddHit(btn, "new", "新建一项日程", delegate { _host.OpenNew(null); });
+        }
+
+        /// <summary>
+        /// Live homepage preview of active ongoing tasks. It mirrors the dedicated board's
+        /// ordering (important first, then recently updated) without requiring a view switch.
+        /// </summary>
+        private void DrawHomeTracking(Graphics g, Rectangle card, AppData data)
+        {
+            Ui.FillRounded(g, card, 20f, Theme.Card);
+            Ui.DrawRounded(g, new RectangleF(card.X + 0.5f, card.Y + 0.5f, card.Width - 1f, card.Height - 1f), 20f, Theme.CardBorder, 1f);
+            List<ScheduleItem> active = new List<ScheduleItem>();
+            int completed = 0;
+            for (int i = 0; i < data.Items.Count; i++)
+            {
+                ScheduleItem item = data.Items[i];
+                if (!item.Ongoing) continue;
+                if (item.TrackingProgress >= 100) completed++;
+                else active.Add(item);
+            }
+            active.Sort(delegate(ScheduleItem a, ScheduleItem b)
+            {
+                int c = b.Important.CompareTo(a.Important);
+                if (c != 0) return c;
+                c = b.TrackingUpdatedAtTicks.CompareTo(a.TrackingUpdatedAtTicks);
+                if (c != 0) return c;
+                return string.Compare(a.Title, b.Title, StringComparison.CurrentCulture);
+            });
+
+            Ui.Circle(g, card.X + 35f, card.Y + 28f, 14f, Theme.GreenSoft);
+            Ui.Icon(g, Theme.IcoSync, 9.8f, Theme.Green, card.X + 21f, card.Y + 14f, 28f, 28f);
+            Font tf = Theme.Ui(12.2f, true);
+            Ui.Text(g, "持续跟踪", tf, Theme.Text, new RectangleF(card.X + 57, card.Y + 13, 84, 28), StringAlignment.Near, StringAlignment.Center, false);
+            if (active.Count > 0)
+            {
+                float countX = card.X + 57 + Ui.Measure(g, "持续跟踪", tf) + 7;
+                Ui.Text(g, active.Count + " 项进行中", Theme.Ui(8.1f), Theme.TextMuted, new RectangleF(countX, card.Y + 16, 90, 23), StringAlignment.Near, StringAlignment.Center, false);
+            }
+            Rectangle link = new Rectangle(card.Right - 78, card.Y + 13, 54, 29);
+            bool hoverAll = _hoverId == "home-track-all";
+            Ui.Text(g, "全部", Theme.Ui(8.3f, true), hoverAll ? Theme.Green : Theme.TextMuted, new RectangleF(link.X, link.Y, 36, link.Height), StringAlignment.Near, StringAlignment.Center, false);
+            Ui.Icon(g, Theme.IcoRight, 7.7f, hoverAll ? Theme.Green : Theme.TextMuted, link.X + 32, link.Y + 5, 19, 19);
+            AddHit(link, "home-track-all", "打开「持续跟踪」完整列表", delegate { _host.ShowView(ViewKind.Tracking); });
+
+            if (active.Count == 0)
+            {
+                Ui.Text(g, "当前没有进行中的跟踪任务", Theme.Ui(9.3f, true), Theme.TextSoft, new RectangleF(card.X + 24, card.Y + 53, card.Width - 48, 23), StringAlignment.Near, StringAlignment.Center, false);
+                string emptyDesc = completed > 0 ? "已完成的 " + completed + " 项可在完整列表中回顾" : "长期推进的事，也可以不设日期慢慢完成";
+                Ui.Text(g, emptyDesc, Theme.Ui(8.2f), Theme.TextMuted, new RectangleF(card.X + 24, card.Y + 75, card.Width - 48, 22), StringAlignment.Near, StringAlignment.Center, true);
+                Rectangle nb = new Rectangle(card.X + 24, card.Y + 105, 104, 30);
+                bool hoverNew = _hoverId == "home-track-new";
+                Ui.FillRounded(g, nb, 10f, hoverNew ? Theme.Green : Theme.GreenSoft);
+                Ui.Icon(g, Theme.IcoAdd, 8.2f, hoverNew ? Color.White : Theme.GreenDark, nb.X + 12, nb.Y + 6, 18, 18);
+                Ui.Text(g, "新建跟踪", Theme.Ui(8.5f, true), hoverNew ? Color.White : Theme.GreenDark, new RectangleF(nb.X + 33, nb.Y, 67, nb.Height), StringAlignment.Near, StringAlignment.Center, false);
+                AddHit(nb, "home-track-new", "新建一项持续跟踪任务", delegate { _host.OpenNewOngoing(); });
+                return;
+            }
+
+            int shown = Math.Min(3, active.Count);
+            int totalH = shown * 33 - 2;
+            int startY = card.Y + 46 + Math.Max(0, (98 - totalH) / 2);
+            for (int i = 0; i < shown; i++)
+            {
+                ScheduleItem item = active[i];
+                Theme.CatColor cc = Theme.Cat(item.Category);
+                int progress = Math.Max(0, Math.Min(100, item.TrackingProgress));
+                Rectangle row = new Rectangle(card.X + 16, startY + i * 33, card.Width - 32, 31);
+                string id = "home-track:" + item.Id;
+                bool hover = _hoverId == id;
+                if (hover) Ui.FillRounded(g, row, 9f, Theme.Hex("#F3F8F5"));
+                Ui.FillRounded(g, new RectangleF(row.X + 7f, row.Y + 6f, 3.2f, 19f), 1.6f, cc.Main);
+                int tx = row.X + 16;
+                if (item.Important)
+                {
+                    Ui.Icon(g, Theme.IcoStar, 7.5f, Theme.Hex("#E4A237"), tx - 1, row.Y - 1, 18, 19);
+                    tx += 17;
+                }
+                Ui.Text(g, item.Title, Theme.Ui(8.85f, true), hover ? cc.Dark : Theme.Text, new RectangleF(tx, row.Y - 1, row.Right - 53 - tx, 20), StringAlignment.Near, StringAlignment.Center, true);
+                Ui.Text(g, progress + "%", Theme.Num(9.4f, true), progress > 0 ? cc.Dark : Theme.TextMuted, new RectangleF(row.Right - 51, row.Y - 2, 39, 21), StringAlignment.Far, StringAlignment.Center, false);
+                float barX = row.X + 16f;
+                float barY = row.Y + 21f;
+                float barW = row.Width - 31f;
+                float barH = 4.5f;
+                Ui.FillRounded(g, new RectangleF(barX, barY, barW, barH), barH / 2f, Theme.Hex("#E7EFEA"));
+                if (progress > 0)
+                {
+                    float fillW = Math.Max(barH, barW * progress / 100f);
+                    if (fillW > barW) fillW = barW;
+                    Ui.FillGradient(g, new RectangleF(barX, barY, fillW, barH), barH / 2f, Theme.Mix(cc.Main, Color.White, 0.18f), cc.Main, 0f);
+                }
+                AddHit(row, id, "点击更新「" + item.Title + "」的进展", delegate { _host.OpenProgressUpdate(item); });
+            }
         }
 
         private void DrawHero(Graphics g, Rectangle r, DateTime now, DateTime today, OccurrenceView next, int todayTotal, int completed, int prevOverdue, int totalItems)
