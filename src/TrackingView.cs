@@ -23,6 +23,22 @@ namespace WorkReminder
         private int _dragActiveCount;
         private int _dragLastMouseY;
         private bool _physicalHold;
+        private Point _dragLastPoint;
+        private float _dragGrabOffsetX;
+        private float _dragGrabOffsetY;
+        private float _dragDrawX;
+        private float _dragDrawY;
+        private float _dragGoalX;
+        private float _dragGoalY;
+        private float[] _rowOffsets;
+        private bool _dragSettling;
+        private float _dragSettleElapsed;
+        private float _dragSettleFromX;
+        private float _dragSettleFromY;
+        private float _dragSettleToX;
+        private float _dragSettleToY;
+        private DateTime _dragLastAnim;
+        private int _lastDragEventTick;
         private string _armedId;
         private Point _armedStart;
         private int _tab; // 0 all, 1 active, 2 completed
@@ -31,6 +47,7 @@ namespace WorkReminder
         private Rectangle _viewport;
         private const int RowH = 122;
         private const int RowGap = 12;
+        private const float DragSettleSeconds = 0.19f;
 
         private class HitRegion
         {
@@ -51,7 +68,7 @@ namespace WorkReminder
             _tip.InitialDelay = 450;
             _tip.AutoPopDelay = 4500;
             _dragTimer = new Timer();
-            _dragTimer.Interval = 35;
+            _dragTimer.Interval = 15;
             _dragTimer.Tick += DragTimer_Tick;
         }
 
@@ -78,6 +95,7 @@ namespace WorkReminder
         private void AddHit(Rectangle r, string id, string tip, Action click)
         {
             if (r.Width <= 0 || r.Height <= 0) return;
+            if (_dragging || _dragSettling) return;
             HitRegion h = new HitRegion();
             h.Rect = r;
             h.Id = id;
@@ -95,15 +113,20 @@ namespace WorkReminder
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            if (_dragId != null || _armedId != null) _lastDragEventTick = Environment.TickCount;
             if (_dragId != null)
             {
+                if (_dragSettling) return;
                 if (!_dragging)
                 {
                     if (!TrackingReorder.CrossedDragThreshold(_dragStart.Y, e.Y)) return;
-                    BeginActiveDrag(e.Y);
+                    BeginActiveDrag(e.Location);
                     return;
                 }
+                _dragLastPoint = e.Location;
                 _dragLastMouseY = e.Y;
+                _dragGoalX = e.X - _dragGrabOffsetX;
+                _dragGoalY = e.Y - _dragGrabOffsetY;
                 UpdateDragTarget(e.Y);
                 Invalidate();
                 return;
@@ -116,7 +139,7 @@ namespace WorkReminder
                     Point startPoint = _armedStart;
                     _armedId = null;
                     StartDrag(idToDrag, startPoint);
-                    if (_dragId != null) BeginActiveDrag(e.Y);
+                    if (_dragId != null) BeginActiveDrag(e.Location);
                     return;
                 }
                 else
@@ -157,6 +180,7 @@ namespace WorkReminder
             if (e.Button != MouseButtons.Left || _dragId != null) return;
             HitRegion h = HitAt(e.Location);
             _armedId = null;
+            _lastDragEventTick = Environment.TickCount;
             if (h != null && h.Id.StartsWith("drag:"))
             {
                 StartDrag(h.Id.Substring(5), e.Location);
@@ -185,21 +209,26 @@ namespace WorkReminder
             if (e.Button != MouseButtons.Left) return;
             if (_dragId != null)
             {
-                string id = _dragId;
-                bool moved = _dragging;
-                int target = _dragTargetIndex;
-                _dragId = null;
-                _dragging = false;
-                _dragTimer.Stop();
                 _physicalHold = false;
-                try { Capture = false; } catch { }
-                Cursor = Cursors.Default;
-                _hoverId = null;
-                _pressedRegion = null;
-                _dragFromIndex = -1;
                 _armedId = null;
-                if (moved) CommitDrag(id, target);
-                Invalidate();
+                _pressedRegion = null;
+                try { Capture = false; } catch { }
+                _hoverId = null;
+                if (!_dragging)
+                {
+                    // A plain click on the six-dot grip does not open the editor.
+                    _dragId = null;
+                    _dragTimer.Stop();
+                    _rowOffsets = null;
+                    _dragFromIndex = -1;
+                    _dragTargetIndex = -1;
+                    Cursor = Cursors.Default;
+                    Invalidate();
+                    return;
+                }
+                // Keep the lifted card alive and let it glide into the target gap before data
+                // is committed; the final frame then matches the settled row exactly.
+                BeginDragSettle(_dragTargetIndex);
                 return;
             }
             _armedId = null;
@@ -246,23 +275,40 @@ namespace WorkReminder
             _dragId = _dragFromIndex >= 0 ? id : null;
             _dragStart = start;
             _dragging = false;
+            _dragSettling = false;
             _dragLastMouseY = start.Y;
+            _dragLastPoint = start;
             _dragTargetIndex = -1;
             _pressedRegion = null;
             if (_dragId == null) return;
+            float rowTop = _viewport.Top + _dragFromIndex * (RowH + RowGap) - _scroll;
+            _dragGrabOffsetX = start.X - _viewport.X;
+            _dragGrabOffsetY = start.Y - rowTop;
+            _dragDrawX = _viewport.X;
+            _dragDrawY = rowTop;
+            _rowOffsets = new float[_dragActiveCount];
+            _dragSettleElapsed = 0f;
+            _dragLastAnim = DateTime.MinValue;
             try { Capture = true; } catch { }
             _dragTimer.Start();
             _tip.SetToolTip(this, "");
         }
 
-        private void BeginActiveDrag(int currentY)
+        private void BeginActiveDrag(Point pointer)
         {
             _dragging = true;
-            _dragLastMouseY = currentY;
+            _dragSettling = false;
+            _dragLastPoint = pointer;
+            _dragLastMouseY = pointer.Y;
+            _dragDrawX = pointer.X - _dragGrabOffsetX;
+            _dragDrawY = pointer.Y - _dragGrabOffsetY;
+            _dragGoalX = _dragDrawX;
+            _dragGoalY = _dragDrawY;
+            _dragLastAnim = DateTime.MinValue;
             _hoverId = null;
             Cursor = Cursors.SizeNS;
             _tip.SetToolTip(this, "");
-            UpdateDragTarget(currentY);
+            UpdateDragTarget(pointer.Y);
             _dragTimer.Start();
             Invalidate();
         }
@@ -310,15 +356,30 @@ namespace WorkReminder
         private void DragTimer_Tick(object sender, EventArgs e)
         {
             PollPhysicalPointer();
+            DateTime now = DateTime.UtcNow;
+            float dt = 0.015f;
+            if (_dragLastAnim != DateTime.MinValue)
+            {
+                double sec = (now - _dragLastAnim).TotalSeconds;
+                if (sec > 0.001 && sec < 0.08) dt = (float)sec;
+            }
+            _dragLastAnim = now;
+            UpdateDragAnimations(dt);
+            if (_dragSettling)
+            {
+                AdvanceDragSettle(dt);
+                return;
+            }
             if (!_dragging || _dragId == null || _dragActiveCount <= 0) return;
+            Invalidate();
             int delta = 0;
             if (_dragLastMouseY < _viewport.Top + 54 && _scroll > 0)
             {
-                delta = -Math.Min(22, _scroll);
+                delta = -Math.Min(10, _scroll);
             }
             else if (_dragLastMouseY > _viewport.Bottom - 54 && _scroll < _maxScroll)
             {
-                delta = Math.Min(22, _maxScroll - _scroll);
+                delta = Math.Min(10, _maxScroll - _scroll);
             }
             if (delta == 0) return;
             _scroll += delta;
@@ -334,10 +395,13 @@ namespace WorkReminder
         /// </summary>
         private void PollPhysicalPointer()
         {
-            if (_armedId == null && _dragId == null) return;
+            if (_dragSettling || (_armedId == null && _dragId == null)) return;
             bool held = (Control.MouseButtons & MouseButtons.Left) != 0;
             if (held)
             {
+                // While real mouse-move messages are still arriving they are authoritative.
+                // Polling only takes over after ~90 ms of silence (lost capture/messages).
+                if (unchecked(Environment.TickCount - _lastDragEventTick) < 90) return;
                 _physicalHold = true;
                 Point p = PointToClient(Cursor.Position);
                 if (_armedId != null && _dragId == null)
@@ -351,11 +415,14 @@ namespace WorkReminder
                 if (_dragId == null) return;
                 if (!_dragging)
                 {
-                    if (TrackingReorder.CrossedDragThreshold(_dragStart.Y, p.Y)) BeginActiveDrag(p.Y);
+                    if (TrackingReorder.CrossedDragThreshold(_dragStart.Y, p.Y)) BeginActiveDrag(p);
                 }
                 else
                 {
+                    _dragLastPoint = p;
                     _dragLastMouseY = p.Y;
+                    _dragGoalX = p.X - _dragGrabOffsetX;
+                    _dragGoalY = p.Y - _dragGrabOffsetY;
                     UpdateDragTarget(p.Y);
                     Invalidate();
                 }
@@ -365,20 +432,22 @@ namespace WorkReminder
             _physicalHold = false;
             if (_dragId != null)
             {
-                string id = _dragId;
-                bool moved = _dragging;
-                int target = _dragTargetIndex;
-                _dragId = null;
-                _dragging = false;
-                _dragFromIndex = -1;
                 _armedId = null;
                 _pressedRegion = null;
-                _dragTimer.Stop();
                 try { Capture = false; } catch { }
-                Cursor = Cursors.Default;
                 _hoverId = null;
-                if (moved) CommitDrag(id, target);
-                Invalidate();
+                if (!_dragging)
+                {
+                    _dragId = null;
+                    _dragTimer.Stop();
+                    _rowOffsets = null;
+                    _dragFromIndex = -1;
+                    _dragTargetIndex = -1;
+                    Cursor = Cursors.Default;
+                    Invalidate();
+                    return;
+                }
+                BeginDragSettle(_dragTargetIndex);
                 return;
             }
             _armedId = null;
@@ -386,6 +455,96 @@ namespace WorkReminder
             _dragTimer.Stop();
             try { Capture = false; } catch { }
             Cursor = Cursors.Default;
+            Invalidate();
+        }
+
+        private float DesiredRowOffset(int index)
+        {
+            if (_dragFromIndex < 0 || _dragTargetIndex < 0) return 0f;
+            float stride = RowH + RowGap;
+            if (_dragTargetIndex > _dragFromIndex && index > _dragFromIndex && index <= _dragTargetIndex) return -stride;
+            if (_dragTargetIndex < _dragFromIndex && index >= _dragTargetIndex && index < _dragFromIndex) return stride;
+            return 0f;
+        }
+
+        /// <summary>Rows glide out of the way, leaving an animated gap at the insertion slot.</summary>
+        private void UpdateDragAnimations(float dt)
+        {
+            if (_rowOffsets == null) return;
+            if (_dragging && _dragId != null)
+            {
+                // A short spring-like follow gives the card a little weight while keeping it
+                // tightly under the pointer. Enlargement, tilt and shadow are applied at draw.
+                float follow = 1f - (float)Math.Exp(-dt / 0.018f);
+                _dragDrawX += (_dragGoalX - _dragDrawX) * follow;
+                _dragDrawY += (_dragGoalY - _dragDrawY) * follow;
+            }
+            bool active = _dragging || _dragSettling;
+            float alpha = 1f - (float)Math.Exp(-dt / 0.050f);
+            for (int i = 0; i < _rowOffsets.Length; i++)
+            {
+                float desired = active ? DesiredRowOffset(i) : 0f;
+                float diff = desired - _rowOffsets[i];
+                if (Math.Abs(diff) < 0.08f) _rowOffsets[i] = desired;
+                else _rowOffsets[i] += diff * alpha;
+            }
+        }
+
+        private void BeginDragSettle(int target)
+        {
+            if (_dragId == null) return;
+            if (target < 0) target = _dragFromIndex;
+            if (target >= _dragActiveCount) target = _dragActiveCount - 1;
+            _dragTargetIndex = target;
+            _dragging = false;
+            _dragSettling = true;
+            _physicalHold = false;
+            _dragSettleElapsed = 0f;
+            _dragSettleFromX = _dragDrawX;
+            _dragSettleFromY = _dragDrawY;
+            _dragSettleToX = _viewport.X;
+            _dragSettleToY = _viewport.Top + target * (RowH + RowGap) - _scroll;
+            _dragLastAnim = DateTime.MinValue;
+            Cursor = Cursors.Default;
+            _hoverId = null;
+            _armedId = null;
+            _pressedRegion = null;
+            try { Capture = false; } catch { }
+            _dragTimer.Start();
+            Invalidate();
+        }
+
+        private void AdvanceDragSettle(float dt)
+        {
+            _dragSettleElapsed += dt;
+            float p = Math.Min(1f, _dragSettleElapsed / DragSettleSeconds);
+            float inv = 1f - p;
+            float eased = 1f - inv * inv * inv;
+            _dragDrawX = _dragSettleFromX + (_dragSettleToX - _dragSettleFromX) * eased;
+            _dragDrawY = _dragSettleFromY + (_dragSettleToY - _dragSettleFromY) * eased;
+            Invalidate();
+            if (p >= 1f) CompleteDragSettle();
+        }
+
+        private void CompleteDragSettle()
+        {
+            string id = _dragId;
+            int target = _dragTargetIndex;
+            int from = _dragFromIndex;
+            _dragSettling = false;
+            _dragId = null;
+            _dragging = false;
+            _dragTimer.Stop();
+            _physicalHold = false;
+            _rowOffsets = null;
+            _dragFromIndex = -1;
+            _dragTargetIndex = -1;
+            _dragActiveCount = 0;
+            _armedId = null;
+            _pressedRegion = null;
+            _hoverId = null;
+            Cursor = Cursors.Default;
+            if (target != from) CommitDrag(id, target);
             Invalidate();
         }
 
@@ -491,29 +650,58 @@ namespace WorkReminder
             ClampScroll();
             GraphicsState state = g.Save();
             g.SetClip(view);
+            bool animating = _dragging || _dragSettling;
+            int stride = RowH + RowGap;
+            if (animating && _dragFromIndex >= 0 && _dragTargetIndex >= 0 && _dragTargetIndex != _dragFromIndex)
+            {
+                // Soft target slot behind the sliding rows; it grows into the gap where the
+                // lifted card will land.
+                float gy = view.Y + _dragTargetIndex * stride - _scroll;
+                if (gy + RowH >= view.Top && gy <= view.Bottom)
+                {
+                    Ui.FillRounded(g, new RectangleF(view.X + 2, gy + 3, view.Width - 4, RowH - 6), 17f, Theme.Hex("#EDF5F0"));
+                    Ui.DrawRounded(g, new RectangleF(view.X + 3, gy + 4, view.Width - 6, RowH - 8), 16f, Theme.GreenBorder, 1.2f);
+                    Ui.Text(g, "放到这里", Theme.Ui(9f, true), Theme.Green, new RectangleF(view.X + 3, gy + 4, view.Width - 6, RowH - 8), StringAlignment.Center, StringAlignment.Center, false);
+                }
+            }
             for (int i = 0; i < rows.Count; i++)
             {
                 int y = view.Y + i * (RowH + RowGap) - _scroll;
-                if (y + RowH < view.Top - 2) continue;
-                if (y > view.Bottom + 2) break;
-                DrawRow(g, view, rows[i], view.X, y, view.Width, now, today);
-            }
-            if (_dragging && _dragFromIndex >= 0 && _dragTargetIndex >= 0 && _dragTargetIndex != _dragFromIndex)
-            {
-                int stride = RowH + RowGap;
-                float lineY;
-                if (_dragTargetIndex < _dragFromIndex)
-                    lineY = view.Y + _dragTargetIndex * stride - _scroll - RowGap / 2f;
-                else
-                    lineY = view.Y + _dragTargetIndex * stride - _scroll + RowH + RowGap / 2f;
-                if (lineY >= view.Top && lineY <= view.Bottom)
-                {
-                    Ui.FillRounded(g, new RectangleF(view.X + 16, lineY - 2f, view.Width - 32, 4f), 2f, Theme.Green);
-                    Ui.Circle(g, view.X + 16, lineY, 5f, Theme.Green);
-                    Ui.Circle(g, view.X + view.Width - 16, lineY, 5f, Theme.Green);
-                }
+                if (animating && _rowOffsets != null && i < _rowOffsets.Length && i < activeCount) y += (int)Math.Round(_rowOffsets[i]);
+                bool isDragged = animating && _dragId != null && i < activeCount && rows[i].Id == _dragId;
+                if (isDragged) continue;
+                if (y + RowH < view.Top - 2 || y > view.Bottom + 2) continue;
+                DrawRow(g, view, rows[i], view.X, y, view.Width, now, today, 0f);
             }
             g.Restore(state);
+            // The lifted card is drawn outside the viewport clip so its 102.8% scale and
+            // enlarged shadow can spill a few pixels over the card margin instead of being cut.
+            if (animating && _dragId != null && _dragFromIndex >= 0)
+            {
+                ScheduleItem dragged = null;
+                for (int i = 0; i < rows.Count && i < activeCount; i++)
+                    if (rows[i].Id == _dragId) { dragged = rows[i]; break; }
+                if (dragged != null)
+                {
+                    float lift = 1f;
+                    if (_dragSettling)
+                    {
+                        float p = Math.Min(1f, _dragSettleElapsed / DragSettleSeconds);
+                        float inv = 1f - p;
+                        lift = inv * inv * inv;
+                    }
+                    float tilt = Math.Max(-1.8f, Math.Min(1.8f, (_dragDrawX - view.X) * 0.015f));
+                    if (_dragSettling) tilt *= lift;
+                    GraphicsState overlay = g.Save();
+                    g.TranslateTransform(_dragDrawX + view.Width / 2f, _dragDrawY + RowH / 2f);
+                    if (Math.Abs(tilt) > 0.02f) g.RotateTransform(tilt);
+                    float scale = 1f + 0.028f * lift;
+                    g.ScaleTransform(scale, scale);
+                    g.TranslateTransform(-view.Width / 2f, -RowH / 2f);
+                    DrawRow(g, view, dragged, 0, 0, view.Width, now, today, lift);
+                    g.Restore(overlay);
+                }
+            }
             if (_maxScroll > 0)
             {
                 float trackX = view.Right + 6f;
@@ -554,7 +742,7 @@ namespace WorkReminder
             Ui.Text(g, desc, Theme.Ui(8.9f), Theme.TextMuted, new RectangleF(cx - 280, cy + 91, 560, 24), StringAlignment.Center, StringAlignment.Center, true);
         }
 
-        private void DrawRow(Graphics g, Rectangle view, ScheduleItem item, int x, int y, int rowW, DateTime now, DateTime today)
+        private void DrawRow(Graphics g, Rectangle view, ScheduleItem item, int x, int y, int rowW, DateTime now, DateTime today, float lift)
         {
             bool done = item.TrackingProgress >= 100;
             int progress = Math.Max(0, Math.Min(100, item.TrackingProgress));
@@ -562,11 +750,14 @@ namespace WorkReminder
             Rectangle row = new Rectangle(x, y, rowW, RowH);
             string rid = item.Id;
             bool hover = _hoverId == "row:" + rid;
+            bool lifted = lift > 0.01f;
             Color bg = done ? Theme.Hex("#FAFCFA") : Theme.Card;
-            if (hover) bg = done ? Theme.Hex("#F5F9F6") : Theme.Hex("#FFFEFB");
-            Ui.Shadow(g, new RectangleF(row.X, row.Y, row.Width, row.Height), 17f, hover ? 16 : 9, 4.5f, 2f);
+            if (hover || lifted) bg = done ? Theme.Hex("#F5F9F6") : Theme.Hex("#FFFEFB");
+            int shadowAlpha = (int)Math.Round((hover ? 16 : 9) + lift * 19f);
+            Ui.Shadow(g, new RectangleF(row.X, row.Y, row.Width, row.Height), 17f + lift * 2.5f, shadowAlpha, 4.5f + lift * 7.5f, 2f + lift * 2f);
             Ui.FillRounded(g, row, 17f, bg);
-            Ui.DrawRounded(g, new RectangleF(row.X + 0.5f, row.Y + 0.5f, row.Width - 1f, row.Height - 1f), 17f, hover ? Theme.Hex("#DED8CA") : Theme.CardBorder, 1f);
+            Color borderColor = lifted ? Theme.Mix(Theme.GreenBorder, Theme.Green, lift * 0.55f) : (hover ? Theme.Hex("#DED8CA") : Theme.CardBorder);
+            Ui.DrawRounded(g, new RectangleF(row.X + 0.5f, row.Y + 0.5f, row.Width - 1f, row.Height - 1f), 17f, borderColor, 1f + lift * 0.35f);
             AddHit(Rectangle.Intersect(row, view), "row:" + rid,
                 done ? "点击编辑跟踪任务" : "按住卡片空白处拖动调整顺序，点击编辑跟踪任务", delegate { _host.OpenEdit(item); });
 
