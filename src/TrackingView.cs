@@ -39,6 +39,10 @@ namespace WorkReminder
         private float _dragSettleToY;
         private DateTime _dragLastAnim;
         private int _lastDragEventTick;
+        private Dictionary<string, Bitmap> _dragRowCache;
+        private bool _fineTimerActive;
+        private System.Threading.Timer _fineTicker;
+        private int _finePostPending;
         private string _armedId;
         private Point _armedStart;
         private int _tab; // 0 all, 1 active, 2 completed
@@ -48,6 +52,7 @@ namespace WorkReminder
         private const int RowH = 122;
         private const int RowGap = 12;
         private const float DragSettleSeconds = 0.19f;
+        private const int RowCacheMargin = 18;
 
         private class HitRegion
         {
@@ -128,7 +133,6 @@ namespace WorkReminder
                 _dragGoalX = e.X - _dragGrabOffsetX;
                 _dragGoalY = e.Y - _dragGrabOffsetY;
                 UpdateDragTarget(e.Y);
-                Invalidate();
                 return;
             }
             if (_armedId != null)
@@ -219,6 +223,8 @@ namespace WorkReminder
                     // A plain click on the six-dot grip does not open the editor.
                     _dragId = null;
                     _dragTimer.Stop();
+                    EndFineTimer();
+                    ClearDragRowCache();
                     _rowOffsets = null;
                     _dragFromIndex = -1;
                     _dragTargetIndex = -1;
@@ -290,6 +296,7 @@ namespace WorkReminder
             _dragSettleElapsed = 0f;
             _dragLastAnim = DateTime.MinValue;
             try { Capture = true; } catch { }
+            BeginFineTimer();
             _dragTimer.Start();
             _tip.SetToolTip(this, "");
         }
@@ -309,8 +316,98 @@ namespace WorkReminder
             Cursor = Cursors.SizeNS;
             _tip.SetToolTip(this, "");
             UpdateDragTarget(pointer.Y);
+            BuildDragRowCache();
             _dragTimer.Start();
             Invalidate();
+        }
+
+        private void BeginFineTimer()
+        {
+            if (_fineTimerActive) return;
+            _fineTimerActive = true;
+            Native.BeginFineTimer();
+            // WinForms Timer is still quantised to the ~15.6 ms WM_TIMER tick even when the
+            // multimedia resolution is raised. A lightweight Threading.Timer posts one
+            // coalesced UI callback every 8 ms during the gesture for a much steadier cadence.
+            _dragTimer.Stop();
+            _fineTicker = new System.Threading.Timer(FineTickerSignal, null, 0, 8);
+        }
+
+        private void EndFineTimer()
+        {
+            if (!_fineTimerActive) return;
+            _fineTimerActive = false;
+            System.Threading.Timer ticker = _fineTicker;
+            _fineTicker = null;
+            if (ticker != null) { try { ticker.Dispose(); } catch { } }
+            Native.EndFineTimer();
+        }
+
+        private void FineTickerSignal(object state)
+        {
+            if (!_fineTimerActive) return;
+            if (System.Threading.Interlocked.Exchange(ref _finePostPending, 1) != 0) return;
+            try
+            {
+                if (IsHandleCreated && !IsDisposed) BeginInvoke(new MethodInvoker(FineTickerPump));
+                else System.Threading.Interlocked.Exchange(ref _finePostPending, 0);
+            }
+            catch { System.Threading.Interlocked.Exchange(ref _finePostPending, 0); }
+        }
+
+        private void FineTickerPump()
+        {
+            System.Threading.Interlocked.Exchange(ref _finePostPending, 0);
+            if (!_fineTimerActive || IsDisposed) return;
+            DragTimer_Tick(this, EventArgs.Empty);
+        }
+
+        /// <summary>
+        /// Cache every non-dragged row once when picking up a card. During the 60+fps animation
+        /// they are then alpha-blitted at sliding positions instead of re-rendering fonts,
+        /// gradients and five shadow layers several times per frame. The lifted card itself is
+        /// still drawn live so its scale, tilt and shadow can change continuously.
+        /// </summary>
+        private void BuildDragRowCache()
+        {
+            ClearDragRowCache();
+            try
+            {
+                int activeCount, doneCount;
+                List<ScheduleItem> rows = BuildRows(_host.Data, out activeCount, out doneCount);
+                DateTime now = DateTime.Now;
+                DateTime today = now.Date;
+                int w = _viewport.Width + RowCacheMargin * 2;
+                int h = RowH + RowCacheMargin * 2;
+                if (w <= 0 || h <= 0) return;
+                _dragRowCache = new Dictionary<string, Bitmap>();
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    ScheduleItem item = rows[i];
+                    if (item.Id == _dragId) continue;
+                    Bitmap bmp = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                    try
+                    {
+                        using (Graphics cg = Graphics.FromImage(bmp))
+                        {
+                            cg.Clear(Color.Transparent);
+                            Ui.Prepare(cg);
+                            cg.TranslateTransform(RowCacheMargin - _viewport.X, RowCacheMargin - _viewport.Y);
+                            DrawRow(cg, _viewport, item, _viewport.X, _viewport.Y, _viewport.Width, now, today, 0f);
+                        }
+                        _dragRowCache[item.Id] = bmp;
+                    }
+                    catch { try { bmp.Dispose(); } catch { } }
+                }
+            }
+            catch { ClearDragRowCache(); }
+        }
+
+        private void ClearDragRowCache()
+        {
+            if (_dragRowCache == null) return;
+            foreach (Bitmap bmp in _dragRowCache.Values) { try { bmp.Dispose(); } catch { } }
+            _dragRowCache = null;
         }
 
         private bool IsActiveTracking(string id)
@@ -370,16 +467,20 @@ namespace WorkReminder
                 AdvanceDragSettle(dt);
                 return;
             }
-            if (!_dragging || _dragId == null || _dragActiveCount <= 0) return;
+            if (!_dragging || _dragId == null || _dragActiveCount <= 0)
+            {
+                return;
+            }
             Invalidate();
             int delta = 0;
+            int scrollStep = Math.Max(1, (int)Math.Round(650.0 * dt));
             if (_dragLastMouseY < _viewport.Top + 54 && _scroll > 0)
             {
-                delta = -Math.Min(10, _scroll);
+                delta = -Math.Min(scrollStep, _scroll);
             }
             else if (_dragLastMouseY > _viewport.Bottom - 54 && _scroll < _maxScroll)
             {
-                delta = Math.Min(10, _maxScroll - _scroll);
+                delta = Math.Min(scrollStep, _maxScroll - _scroll);
             }
             if (delta == 0) return;
             _scroll += delta;
@@ -440,6 +541,8 @@ namespace WorkReminder
                 {
                     _dragId = null;
                     _dragTimer.Stop();
+                    EndFineTimer();
+                    ClearDragRowCache();
                     _rowOffsets = null;
                     _dragFromIndex = -1;
                     _dragTargetIndex = -1;
@@ -535,6 +638,8 @@ namespace WorkReminder
             _dragId = null;
             _dragging = false;
             _dragTimer.Stop();
+            EndFineTimer();
+            ClearDragRowCache();
             _physicalHold = false;
             _rowOffsets = null;
             _dragFromIndex = -1;
@@ -671,6 +776,12 @@ namespace WorkReminder
                 bool isDragged = animating && _dragId != null && i < activeCount && rows[i].Id == _dragId;
                 if (isDragged) continue;
                 if (y + RowH < view.Top - 2 || y > view.Bottom + 2) continue;
+                Bitmap cachedRow;
+                if (animating && _dragRowCache != null && _dragRowCache.TryGetValue(rows[i].Id, out cachedRow))
+                {
+                    g.DrawImageUnscaled(cachedRow, view.X - RowCacheMargin, y - RowCacheMargin);
+                    continue;
+                }
                 DrawRow(g, view, rows[i], view.X, y, view.Width, now, today, 0f);
             }
             g.Restore(state);
@@ -878,6 +989,8 @@ namespace WorkReminder
             if (disposing)
             {
                 _dragTimer.Stop();
+                EndFineTimer();
+                ClearDragRowCache();
                 _dragTimer.Dispose();
                 _tip.Dispose();
             }
