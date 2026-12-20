@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Media;
 using System.Windows.Forms;
@@ -45,9 +46,18 @@ namespace WorkReminder
         private bool _trayTipShown;
         private DateTime _lastDay;
         private string _hoverId;
+        private FloatingOrbForm _orb;
+        private OrbMorphOverlay _orbMorph;
+        private bool _orbMode;
+        private bool _restoringFromOrb;
+        private Rectangle _mainBoundsBeforeOrb;
+        private FormWindowState _mainStateBeforeOrb;
+        private Bitmap _orbSnapshot;
+        private Action _afterOrbRestore;
 
         public AppData Data { get { return _data; } }
         public string CategoryFilter { get { return _categoryFilter; } }
+        public bool IsOrbMode { get { return _orbMode; } }
 
         public MainForm()
         {
@@ -100,7 +110,11 @@ namespace WorkReminder
             _trayMenu.Items.Add(_trayTodayItem);
             _trayMenu.Items.Add(new ToolStripSeparator());
             _trayMenu.Items.Add("打开工作提醒", null, delegate { RestoreFromTray(); });
-            _trayMenu.Items.Add("新建日程", null, delegate { RestoreFromTray(); OpenNew(null); });
+            _trayMenu.Items.Add("新建日程", null, delegate
+            {
+                if (_orbMode) RestoreFromOrb(delegate { OpenNew(null); });
+                else { RestoreFromTray(); OpenNew(null); }
+            });
             _trayMenu.Items.Add(new ToolStripSeparator());
             _trayMenu.Items.Add("退出", null, delegate { ExitApplication(); });
             _trayMenu.Opening += delegate { UpdateTraySummary(); };
@@ -171,6 +185,7 @@ namespace WorkReminder
         private Rectangle CloseRect { get { return new Rectangle(ClientSize.Width - 8 - 40, 6, 40, 32); } }
         private Rectangle MaxRect { get { return new Rectangle(CloseRect.X - 42, 6, 40, 32); } }
         private Rectangle MinRect { get { return new Rectangle(MaxRect.X - 42, 6, 40, 32); } }
+        private Rectangle OrbRect { get { return new Rectangle(MinRect.X - 7 - 90, 6, 90, 32); } }
         private Rectangle NewButtonRect { get { return new Rectangle(20, 94, 192, 46); } }
         private Rectangle NavToday { get { return new Rectangle(16, 164, 200, 46); } }
         private Rectangle NavCalendar { get { return new Rectangle(16, 212, 200, 46); } }
@@ -183,6 +198,7 @@ namespace WorkReminder
             if (CloseRect.Contains(p)) return "winclose";
             if (MaxRect.Contains(p)) return "winmax";
             if (MinRect.Contains(p)) return "winmin";
+            if (OrbRect.Contains(p)) return "winorb";
             if (p.X >= SidebarWidth) return null;
             if (NewButtonRect.Contains(p)) return "newbtn";
             if (NavToday.Contains(p)) return "navtoday";
@@ -226,6 +242,7 @@ namespace WorkReminder
             if (CloseRect.Contains(e.Location)) { Close(); return; }
             if (MaxRect.Contains(e.Location)) { ToggleMaximize(); return; }
             if (MinRect.Contains(e.Location)) { WindowState = FormWindowState.Minimized; return; }
+            if (OrbRect.Contains(e.Location)) { CollapseToOrb(); return; }
             if (NewButtonRect.Contains(e.Location)) { OpenNew(null); return; }
             if (NavToday.Contains(e.Location)) { ShowView(ViewKind.Today); return; }
             if (NavCalendar.Contains(e.Location)) { ShowView(ViewKind.Calendar); return; }
@@ -260,6 +277,11 @@ namespace WorkReminder
         protected override void WndProc(ref Message m)
         {
             const int WM_NCHITTEST = 0x0084;
+            if (Program.ShowMainMessage != 0 && (uint)m.Msg == Program.ShowMainMessage)
+            {
+                BeginInvoke(new MethodInvoker(RestoreFromTray));
+                return;
+            }
             if (m.Msg == WM_NCHITTEST && WindowState == FormWindowState.Normal)
             {
                 base.WndProc(ref m);
@@ -301,6 +323,7 @@ namespace WorkReminder
         {
             Color normal = Theme.TextSoft;
             Color ink = Theme.Text;
+            DrawOrbChip(g);
             // close
             if (_hoverId == "winclose")
             {
@@ -330,6 +353,39 @@ namespace WorkReminder
                 float cy = MinRect.Y + MinRect.Height / 2f;
                 g.DrawLine(p, cx - 5f, cy + 0.5f, cx + 5f, cy + 0.5f);
             }
+        }
+
+        private void DrawOrbChip(Graphics g)
+        {
+            Rectangle r = OrbRect;
+            bool hover = _hoverId == "winorb";
+            if (hover)
+            {
+                Ui.FillGradient(g, r, 16f, Theme.Hex("#F99672"), Theme.Hex("#E9654D"), 0f);
+            }
+            else
+            {
+                Ui.FillRounded(g, r, 16f, Theme.Hex("#FBECE3"));
+                Ui.DrawRounded(g, new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1f, r.Height - 1f), 16f, Theme.Hex("#F5D9CB"), 1f);
+            }
+            // miniature glossy orb preview
+            float ox = r.X + 18f;
+            float oy = r.Y + r.Height / 2f;
+            float rr = hover ? 6.3f : 6.8f;
+            using (GraphicsPath gp = new GraphicsPath())
+            {
+                gp.AddEllipse(ox - rr, oy - rr, rr * 2f, rr * 2f);
+                using (PathGradientBrush pg = new PathGradientBrush(gp))
+                {
+                    pg.CenterPoint = new PointF(ox - rr * 0.32f, oy - rr * 0.38f);
+                    pg.CenterColor = hover ? Color.FromArgb(255, 255, 248, 233) : Color.FromArgb(255, 255, 224, 178);
+                    pg.SurroundColors = new Color[] { hover ? Theme.Hex("#FFE4CF") : Theme.Hex("#EB654E") };
+                    g.FillPath(pg, gp);
+                }
+            }
+            Ui.Circle(g, ox - rr * 0.28f, oy - rr * 0.38f, rr * 0.23f, Color.FromArgb(hover ? 190 : 155, 255, 255, 255));
+            Ui.Text(g, "悬浮球", Theme.Ui(8.6f, true), hover ? Color.White : Theme.Hex("#AE543B"),
+                new RectangleF(r.X + 31, r.Y - 0.5f, 52, r.Height), StringAlignment.Near, StringAlignment.Center, false);
         }
 
         private int CategoryCount(string key)
@@ -423,6 +479,11 @@ namespace WorkReminder
         {
             if (!_exiting && Visible)
             {
+                if (keyData == (Keys.Control | Keys.Shift | Keys.M))
+                {
+                    CollapseToOrb();
+                    return true;
+                }
                 if (keyData == (Keys.Control | Keys.N))
                 {
                     OpenNew(null);
@@ -521,6 +582,7 @@ namespace WorkReminder
             _calendarView.RefreshData();
             _allView.RefreshData();
             UpdateTraySummary();
+            if (_orb != null && !_orb.IsDisposed) _orb.SetPendingCount(ComputePendingCount());
             Invalidate();
         }
 
@@ -734,8 +796,8 @@ namespace WorkReminder
                     for (int i = 0; i < due.Count; i++) _alertQueue.Enqueue(due[i]);
                 }
                 ShowNextPopupIfNeeded();
-                if (_view == ViewKind.Today && _todayView.Visible) _todayView.Invalidate();
-                if (_view == ViewKind.All && _allView.Visible)
+                if (!_orbMode && _view == ViewKind.Today && _todayView.Visible) _todayView.Invalidate();
+                if (!_orbMode && _view == ViewKind.All && _allView.Visible)
                 {
                     // keep overdue labels fresh without excessive repainting
                     if (now.Second == 0 && now.Millisecond < 450) _allView.RefreshData();
@@ -826,31 +888,274 @@ namespace WorkReminder
             _activePopup.Close();
         }
 
+        // ------------------------- Floating orb mode -------------------------
+
+        /// <summary>Fold the whole window into the glossy always-on-top floating orb with a shrink animation.</summary>
+        public void CollapseToOrb()
+        {
+            if (_orbMode || _restoringFromOrb || _exiting || !Visible || WindowState == FormWindowState.Minimized) return;
+            Rectangle source = Bounds;
+            FormWindowState stateBefore = WindowState;
+            Bitmap snapshot = CaptureUiSnapshot();
+            if (_orbSnapshot != null) { try { _orbSnapshot.Dispose(); } catch { } _orbSnapshot = null; }
+            _orbSnapshot = snapshot;
+            _mainBoundsBeforeOrb = source;
+            _mainStateBeforeOrb = stateBefore;
+            _orbMode = true;
+            _restoringFromOrb = false;
+            Point orbLocation = ResolveOrbLocation(source);
+
+            if (snapshot != null)
+            {
+                try
+                {
+                    OrbMorphOverlay morph = new OrbMorphOverlay(snapshot, source,
+                        new Point(orbLocation.X + FloatingOrbForm.CanvasSize / 2, orbLocation.Y + FloatingOrbForm.CanvasSize / 2),
+                        FloatingOrbForm.RestDiameter, false, OnCollapseAnimationFinished);
+                    _orbMorph = morph;
+                    morph.Show();
+                }
+                catch
+                {
+                    if (_orbMorph != null) { try { _orbMorph.Dispose(); } catch { } _orbMorph = null; }
+                }
+            }
+
+            Hide();
+            _orb = new FloatingOrbForm(this);
+            _orb.Location = orbLocation;
+            _orb.SetPendingCount(ComputePendingCount());
+            _orb.Show();
+            if (_orbMorph != null) _orb.BringToFront();
+            UpdateTraySummary();
+        }
+
+        private void OnCollapseAnimationFinished()
+        {
+            OrbMorphOverlay morph = _orbMorph;
+            _orbMorph = null;
+            if (morph != null)
+            {
+                try { morph.Hide(); morph.Close(); morph.Dispose(); } catch { }
+            }
+        }
+
+        /// <summary>Animate the orb away and grow the main window back. Optional callback runs after the UI is restored.</summary>
+        public void RestoreFromOrb(Action afterRestore)
+        {
+            if (!_orbMode || _restoringFromOrb || _exiting) return;
+            _restoringFromOrb = true;
+            _afterOrbRestore = afterRestore;
+            if (_orb == null || _orb.IsDisposed)
+            {
+                FinishOrbRestore();
+                return;
+            }
+            _orb.PlayExit(BeginOrbExpansion);
+        }
+
+        private void BeginOrbExpansion()
+        {
+            if (_exiting || !_orbMode) return;
+            Point orbCenter = _orb != null && !_orb.IsDisposed ? _orb.CenterScreen : new Point(_mainBoundsBeforeOrb.Right - 100, _mainBoundsBeforeOrb.Top + 100);
+            // The window is hidden right now, but GDI+ can still render its complete UI into a bitmap.
+            // Refresh the snapshot when possible so countdowns/status changes made while folded are included.
+            Bitmap fresh = CaptureUiSnapshot();
+            if (fresh != null)
+            {
+                if (_orbSnapshot != null) { try { _orbSnapshot.Dispose(); } catch { } }
+                _orbSnapshot = fresh;
+            }
+            if (_orb != null && !_orb.IsDisposed) _orb.Hide();
+            if (_orbSnapshot == null)
+            {
+                FinishOrbRestore();
+                return;
+            }
+            try
+            {
+                OrbMorphOverlay morph = new OrbMorphOverlay(_orbSnapshot, _mainBoundsBeforeOrb, orbCenter,
+                    FloatingOrbForm.RestDiameter, true, FinishOrbRestore);
+                _orbMorph = morph;
+                morph.Show();
+            }
+            catch
+            {
+                FinishOrbRestore();
+            }
+        }
+
+        private void FinishOrbRestore()
+        {
+            if (_exiting) return;
+            OrbMorphOverlay morph = _orbMorph;
+            _orbMorph = null;
+            RestoreMainWindowCore();
+            if (morph != null)
+            {
+                try { morph.Hide(); morph.Close(); morph.Dispose(); } catch { }
+            }
+            FloatingOrbForm orb = _orb;
+            _orb = null;
+            if (orb != null)
+            {
+                try { orb.StopAnimation(); orb.Hide(); orb.Close(); orb.Dispose(); } catch { }
+            }
+            if (_orbSnapshot != null) { try { _orbSnapshot.Dispose(); } catch { } _orbSnapshot = null; }
+            _orbMode = false;
+            _restoringFromOrb = false;
+            UpdateTraySummary();
+            Action next = _afterOrbRestore;
+            _afterOrbRestore = null;
+            if (next != null) BeginInvoke(new MethodInvoker(next));
+        }
+
+        private void RestoreMainWindowCore()
+        {
+            if (!Visible) Show();
+            if (_mainStateBeforeOrb == FormWindowState.Maximized)
+            {
+                try { MaximizedBounds = Screen.FromRectangle(_mainBoundsBeforeOrb).WorkingArea; } catch { }
+                WindowState = FormWindowState.Maximized;
+            }
+            else
+            {
+                WindowState = FormWindowState.Normal;
+                Bounds = _mainBoundsBeforeOrb;
+            }
+            ShowInTaskbar = true;
+            UpdateLayout();
+            UpdateTraySummary();
+            Invalidate();
+            Activate();
+            BringToFront();
+            try { Native.SetForegroundWindow(Handle); } catch { }
+        }
+
+        private static bool LooksLikeRenderedUi(Bitmap bmp)
+        {
+            try
+            {
+                if (bmp == null || bmp.Width < 200 || bmp.Height < 200) return false;
+                Color side = bmp.GetPixel(12, 12);
+                Color mid = bmp.GetPixel(bmp.Width / 2, bmp.Height / 2);
+                Color body = bmp.GetPixel(bmp.Width - 60, bmp.Height / 2);
+                if (side.A < 180 || mid.A < 180 || body.A < 180) return false;
+                int diff1 = Math.Abs(side.R - mid.R) + Math.Abs(side.G - mid.G) + Math.Abs(side.B - mid.B);
+                int diff2 = Math.Abs(side.R - body.R) + Math.Abs(side.G - body.G) + Math.Abs(side.B - body.B);
+                return diff1 > 50 || diff2 > 50;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>Render the full live window (custom-painted views included) into an off-screen bitmap.</summary>
+        private Bitmap CaptureUiSnapshot()
+        {
+            try
+            {
+                int w = ClientSize.Width, h = ClientSize.Height;
+                if (w < 200 || h < 200) return null;
+                Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+                try
+                {
+                    DrawToBitmap(bmp, new Rectangle(0, 0, w, h));
+                    if (!LooksLikeRenderedUi(bmp)) { bmp.Dispose(); return null; }
+                    return bmp;
+                }
+                catch { try { bmp.Dispose(); } catch { } return null; }
+            }
+            catch { return null; }
+        }
+
+        private Point ResolveOrbLocation(Rectangle sourceBounds)
+        {
+            int half = FloatingOrbForm.CanvasSize / 2;
+            if (_data.Settings.OrbPositionSaved)
+            {
+                int x = _data.Settings.OrbX, y = _data.Settings.OrbY;
+                Point center = new Point(x + half, y + half);
+                for (int i = 0; i < Screen.AllScreens.Length; i++)
+                {
+                    Rectangle wa = Screen.AllScreens[i].WorkingArea;
+                    if (!wa.Contains(center)) continue;
+                    int minX = wa.Left + 38 - half, maxX = wa.Right - 38 - half;
+                    int minY = wa.Top + 38 - half, maxY = wa.Bottom - 38 - half;
+                    x = Math.Max(minX, Math.Min(maxX, x));
+                    y = Math.Max(minY, Math.Min(maxY, y));
+                    return new Point(x, y);
+                }
+                // Saved monitor is gone: fall through to a safe default on the current screen.
+            }
+            Screen screen = Screen.FromRectangle(sourceBounds);
+            Rectangle area = screen.WorkingArea;
+            return new Point(area.Right - FloatingOrbForm.CanvasSize, area.Top + (int)((area.Height - FloatingOrbForm.CanvasSize) * 0.30));
+        }
+
+        public void OnOrbMovedByUser(Point location)
+        {
+            _data.Settings.OrbPositionSaved = true;
+            _data.Settings.OrbX = location.X;
+            _data.Settings.OrbY = location.Y;
+            SaveData();
+        }
+
+        private void CleanupOrbResources()
+        {
+            OrbMorphOverlay morph = _orbMorph;
+            _orbMorph = null;
+            if (morph != null)
+            {
+                try { morph.StopForShutdown(); morph.Hide(); morph.Close(); morph.Dispose(); } catch { }
+            }
+            FloatingOrbForm orb = _orb;
+            _orb = null;
+            if (orb != null)
+            {
+                try { orb.StopAnimation(); orb.Hide(); orb.Close(); orb.Dispose(); } catch { }
+            }
+            if (_orbSnapshot != null) { try { _orbSnapshot.Dispose(); } catch { } _orbSnapshot = null; }
+            _orbMode = false;
+            _restoringFromOrb = false;
+            _afterOrbRestore = null;
+        }
+
         // ------------------------- Tray and lifetime -------------------------
 
-        private void UpdateTraySummary()
+        private int ComputePendingCount()
         {
-            if (_tray == null) return;
             DateTime today = DateTime.Today;
             int pending = 0;
             List<OccurrenceView> occs = ScheduleEngine.GetOccurrencesOnDate(_data, today);
             for (int i = 0; i < occs.Count; i++) if (!occs[i].Completed) pending++;
             pending += ScheduleEngine.GetPreviousOverdue(_data, today).Count;
+            return pending;
+        }
+
+        private void UpdateTraySummary()
+        {
+            if (_tray == null) return;
+            int pending = ComputePendingCount();
             if (pending > 0)
             {
-                _trayTodayItem.Text = "今天还有 " + pending + " 项待办";
-                string tip = "工作提醒 · 今天还有 " + pending + " 项待办";
+                _trayTodayItem.Text = _orbMode ? "悬浮球运行中 · 今天还有 " + pending + " 项待办" : "今天还有 " + pending + " 项待办";
+                string tip = (_orbMode ? "工作提醒悬浮球" : "工作提醒") + " · 今天还有 " + pending + " 项待办";
                 _tray.Text = tip.Length > 60 ? tip.Substring(0, 60) : tip;
             }
             else
             {
-                _trayTodayItem.Text = "今天暂无待办";
-                _tray.Text = "工作提醒 · 今天暂无待办";
+                _trayTodayItem.Text = _orbMode ? "悬浮球运行中 · 今天暂无待办" : "今天暂无待办";
+                _tray.Text = (_orbMode ? "工作提醒悬浮球" : "工作提醒") + " · 今天暂无待办";
             }
         }
 
         public void RestoreFromTray()
         {
+            if (_exiting) return;
+            if (_orbMode)
+            {
+                RestoreFromOrb(null);
+                return;
+            }
             if (!Visible) Show();
             if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
             ShowInTaskbar = true;
@@ -865,6 +1170,7 @@ namespace WorkReminder
             if (_timer != null) _timer.Stop();
             if (_tray != null) _tray.Visible = false;
             CloseActivePopupSilently();
+            CleanupOrbResources();
             Close();
         }
 
@@ -886,11 +1192,13 @@ namespace WorkReminder
             if (_timer != null) _timer.Stop();
             if (_tray != null) _tray.Visible = false;
             CloseActivePopupSilently();
+            CleanupOrbResources();
             base.OnFormClosing(e);
         }
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
+            CleanupOrbResources();
             try { if (_tray != null) { _tray.Visible = false; _tray.Dispose(); } } catch { }
             try { if (_trayMenu != null) _trayMenu.Dispose(); } catch { }
             try { if (_timer != null) _timer.Dispose(); } catch { }
