@@ -11,6 +11,8 @@ namespace WorkReminder
     {
         private readonly MainForm _host;
         private readonly ToolTip _tip;
+        private readonly UiSelect _homeTopSelect;
+        private bool _syncingHomeTop;
         private readonly List<HitRegion> _hits = new List<HitRegion>();
         private string _hoverId;
         private HitRegion _pressedRegion;
@@ -58,6 +60,20 @@ namespace WorkReminder
             _tip.ReshowDelay = 180;
             _tip.AutoPopDelay = 4000;
             _tip.ShowAlways = false;
+            _homeTopSelect = new UiSelect();
+            _homeTopSelect.MaxDropdownRows = 8;
+            _homeTopSelect.Size = new Size(96, 30);
+            _homeTopSelect.BackColor = Theme.Card;
+            _homeTopSelect.AccessibleName = "首页持续跟踪显示数量";
+            for (int i = 1; i <= 8; i++) _homeTopSelect.Items.Add(new SelectOption("TOP " + i + " 项"));
+            _homeTopSelect.SelectedIndexChanged += delegate
+            {
+                if (_syncingHomeTop) return;
+                int count = _homeTopSelect.SelectedIndex + 1;
+                if (count >= 1 && count <= 8) _host.SetHomeTrackingTop(count);
+            };
+            Controls.Add(_homeTopSelect);
+            SyncHomeTopSelector();
             _homeDragTimer = new Timer();
             _homeDragTimer.Interval = 35;
             _homeDragTimer.Tick += HomeDragTimer_Tick;
@@ -87,8 +103,18 @@ namespace WorkReminder
 
         public void RefreshData()
         {
+            SyncHomeTopSelector();
             ClampScroll();
             Invalidate();
+        }
+
+        private void SyncHomeTopSelector()
+        {
+            int top = _host.Data.Settings.HomeTrackingTop;
+            if (top < 1 || top > 8) top = 5;
+            _syncingHomeTop = true;
+            _homeTopSelect.SelectedIndex = top - 1;
+            _syncingHomeTop = false;
         }
 
         private void ClampScroll()
@@ -440,13 +466,17 @@ namespace WorkReminder
             Ui.Icon(g, Theme.IcoSync, 9.8f, Theme.Green, card.X + 21f, card.Y + 14f, 28f, 28f);
             Font tf = Theme.Ui(12.2f, true);
             Ui.Text(g, "持续跟踪", tf, Theme.Text, new RectangleF(card.X + 57, card.Y + 13, 84, 28), StringAlignment.Near, StringAlignment.Center, false);
+            float countX = card.X + 57 + Ui.Measure(g, "持续跟踪", tf) + 6;
+            _homeTopSelect.Location = new Point((int)Math.Round(countX), card.Y + 14);
             if (active.Count > 0)
             {
-                float countX = card.X + 57 + Ui.Measure(g, "持续跟踪", tf) + 7;
-                string summary = active.Count > shown
-                    ? "TOP " + shown + " · 共 " + active.Count + " 项进行中"
-                    : active.Count + " 项进行中";
-                Ui.Text(g, summary, Theme.Ui(8.1f), Theme.TextMuted, new RectangleF(countX, card.Y + 16, 190, 23), StringAlignment.Near, StringAlignment.Center, false);
+                float tailX = _homeTopSelect.Right + 8f;
+                float tailW = card.Right - 78 - 8 - tailX;
+                if (tailW > 56f)
+                {
+                    Ui.Text(g, "· 共 " + active.Count + " 项进行中", Theme.Ui(8.1f), Theme.TextMuted,
+                        new RectangleF(tailX, card.Y + 16, tailW, 23), StringAlignment.Near, StringAlignment.Center, false);
+                }
             }
             Rectangle link = new Rectangle(card.Right - 78, card.Y + 13, 54, 29);
             bool hoverAll = _hoverId == "home-track-all";
