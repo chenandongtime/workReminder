@@ -843,6 +843,7 @@ namespace WorkReminder
             if (_data.Settings.HomeTrackingTop == count) return;
             _data.Settings.HomeTrackingTop = count;
             SaveData();
+            _settingsView.RefreshSettings();
             RefreshDataViews();
         }
 
