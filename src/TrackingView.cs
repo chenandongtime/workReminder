@@ -14,6 +14,14 @@ namespace WorkReminder
         private readonly List<HitRegion> _hits = new List<HitRegion>();
         private string _hoverId;
         private HitRegion _pressedRegion;
+        private readonly Timer _dragTimer;
+        private string _dragId;
+        private Point _dragStart;
+        private bool _dragging;
+        private int _dragFromIndex = -1;
+        private int _dragTargetIndex = -1;
+        private int _dragActiveCount;
+        private int _dragLastMouseY;
         private int _tab; // 0 all, 1 active, 2 completed
         private int _scroll;
         private int _maxScroll;
@@ -39,6 +47,9 @@ namespace WorkReminder
             _tip = new ToolTip();
             _tip.InitialDelay = 450;
             _tip.AutoPopDelay = 4500;
+            _dragTimer = new Timer();
+            _dragTimer.Interval = 35;
+            _dragTimer.Tick += DragTimer_Tick;
         }
 
         public void RefreshData()
@@ -81,6 +92,26 @@ namespace WorkReminder
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            if (_dragId != null)
+            {
+                if (!_dragging)
+                {
+                    if (Math.Abs(e.Y - _dragStart.Y) < 5) return;
+                    _dragging = true;
+                    _dragLastMouseY = e.Y;
+                    _hoverId = null;
+                    Cursor = Cursors.SizeNS;
+                    _tip.SetToolTip(this, "");
+                    UpdateDragTarget(e.Y);
+                    _dragTimer.Start();
+                    Invalidate();
+                    return;
+                }
+                _dragLastMouseY = e.Y;
+                UpdateDragTarget(e.Y);
+                Invalidate();
+                return;
+            }
             HitRegion h = HitAt(e.Location);
             string id = h != null ? h.Id : null;
             if (id != _hoverId)
@@ -95,6 +126,7 @@ namespace WorkReminder
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
+            if (_dragId != null) return;
             if (_hoverId != null)
             {
                 _hoverId = null;
@@ -107,12 +139,48 @@ namespace WorkReminder
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            if (e.Button == MouseButtons.Left) _pressedRegion = HitAt(e.Location);
+            if (e.Button != MouseButtons.Left || _dragId != null) return;
+            HitRegion h = HitAt(e.Location);
+            if (h != null && h.Id.StartsWith("drag:"))
+            {
+                _dragId = h.Id.Substring(5);
+                _dragStart = e.Location;
+                _dragging = false;
+                _dragLastMouseY = e.Y;
+                _dragTargetIndex = -1;
+                _pressedRegion = null;
+                List<ScheduleItem> active = GetActiveOrdered(_host.Data);
+                _dragFromIndex = active.FindIndex(delegate(ScheduleItem x) { return x.Id == _dragId; });
+                _dragActiveCount = active.Count;
+                if (_dragFromIndex < 0) { _dragId = null; return; }
+                try { Capture = true; } catch { }
+                _tip.SetToolTip(this, "");
+                return;
+            }
+            _pressedRegion = h;
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            if (e.Button != MouseButtons.Left) return;
+            if (_dragId != null)
+            {
+                string id = _dragId;
+                bool moved = _dragging;
+                int target = _dragTargetIndex;
+                _dragId = null;
+                _dragging = false;
+                _dragTimer.Stop();
+                try { Capture = false; } catch { }
+                Cursor = Cursors.Default;
+                _hoverId = null;
+                _pressedRegion = null;
+                _dragFromIndex = -1;
+                if (moved) CommitDrag(id, target);
+                Invalidate();
+                return;
+            }
             HitRegion pressed = _pressedRegion;
             _pressedRegion = null;
             if (e.Button != MouseButtons.Left || pressed == null) return;
@@ -123,6 +191,7 @@ namespace WorkReminder
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
+            if (_dragId != null) return;
             if (!_viewport.Contains(e.Location) || _maxScroll <= 0) return;
             int delta = -(e.Delta / 120) * 104;
             if (delta == 0) delta = e.Delta > 0 ? -26 : 26;
@@ -132,6 +201,88 @@ namespace WorkReminder
                 _scroll = next;
                 Invalidate();
             }
+        }
+
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            base.OnMouseCaptureChanged(e);
+            if (_dragId != null && !Capture)
+            {
+                _dragId = null;
+                _dragging = false;
+                _dragTimer.Stop();
+                Cursor = Cursors.Default;
+                Invalidate();
+            }
+        }
+
+        private static int CompareActive(ScheduleItem a, ScheduleItem b)
+        {
+            // Manual drag order is the primary priority. Legacy items all default to zero and
+            // fall back to the previous importance/recency ordering until first reorder.
+            int c = a.TrackingOrder.CompareTo(b.TrackingOrder);
+            if (c != 0) return c;
+            c = b.Important.CompareTo(a.Important);
+            if (c != 0) return c;
+            c = b.TrackingUpdatedAtTicks.CompareTo(a.TrackingUpdatedAtTicks);
+            if (c != 0) return c;
+            return string.Compare(a.Title, b.Title, StringComparison.CurrentCulture);
+        }
+
+        private List<ScheduleItem> GetActiveOrdered(AppData data)
+        {
+            List<ScheduleItem> active = new List<ScheduleItem>();
+            for (int i = 0; i < data.Items.Count; i++)
+            {
+                ScheduleItem it = data.Items[i];
+                if (it.Ongoing && it.TrackingProgress < 100) active.Add(it);
+            }
+            active.Sort(CompareActive);
+            return active;
+        }
+
+        private void UpdateDragTarget(int y)
+        {
+            if (_dragActiveCount <= 0) { _dragTargetIndex = -1; return; }
+            double rel = y - (_viewport.Top - _scroll);
+            int idx = (int)Math.Floor(rel / (double)(RowH + RowGap));
+            if (idx < 0) idx = 0;
+            if (idx >= _dragActiveCount) idx = _dragActiveCount - 1;
+            _dragTargetIndex = idx;
+        }
+
+        private void DragTimer_Tick(object sender, EventArgs e)
+        {
+            if (!_dragging || _dragId == null || _dragActiveCount <= 0) return;
+            int delta = 0;
+            if (_dragLastMouseY < _viewport.Top + 54 && _scroll > 0)
+            {
+                delta = -Math.Min(22, _scroll);
+            }
+            else if (_dragLastMouseY > _viewport.Bottom - 54 && _scroll < _maxScroll)
+            {
+                delta = Math.Min(22, _maxScroll - _scroll);
+            }
+            if (delta == 0) return;
+            _scroll += delta;
+            UpdateDragTarget(_dragLastMouseY);
+            Invalidate();
+        }
+
+        private void CommitDrag(string id, int target)
+        {
+            List<ScheduleItem> active = GetActiveOrdered(_host.Data);
+            int from = active.FindIndex(delegate(ScheduleItem x) { return x.Id == id; });
+            if (from < 0) return;
+            if (target < 0) target = 0;
+            if (target >= active.Count) target = active.Count - 1;
+            if (target == from) return;
+            ScheduleItem moved = active[from];
+            active.RemoveAt(from);
+            active.Insert(target, moved);
+            List<string> ids = new List<string>();
+            for (int i = 0; i < active.Count; i++) ids.Add(active[i].Id);
+            _host.ReorderTrackingTasks(ids);
         }
 
         private List<ScheduleItem> BuildRows(AppData data, out int activeCount, out int doneCount)
@@ -147,14 +298,7 @@ namespace WorkReminder
             }
             activeCount = active.Count;
             doneCount = done.Count;
-            active.Sort(delegate(ScheduleItem a, ScheduleItem b)
-            {
-                int c = b.Important.CompareTo(a.Important);
-                if (c != 0) return c;
-                c = b.TrackingUpdatedAtTicks.CompareTo(a.TrackingUpdatedAtTicks);
-                if (c != 0) return c;
-                return string.Compare(a.Title, b.Title, StringComparison.CurrentCulture);
-            });
+            active.Sort(CompareActive);
             done.Sort(delegate(ScheduleItem a, ScheduleItem b)
             {
                 int c = b.TrackingUpdatedAtTicks.CompareTo(a.TrackingUpdatedAtTicks);
@@ -211,6 +355,9 @@ namespace WorkReminder
                 AddHit(Rectangle.Round(tr), "tab:" + i, "", delegate { _tab = idx; _scroll = 0; Invalidate(); });
                 x += w + 8;
             }
+            string hint = _dragging ? "松开放置到绿色高亮位置" : "拖动左侧手柄调整顺序  ·  点击象限标签标记优先级";
+            Ui.Text(g, hint, Theme.Ui(8.3f, true), _dragging ? Theme.Green : Theme.TextMuted,
+                new RectangleF(pad, tabY, contentW - 4, 34), StringAlignment.Far, StringAlignment.Center, false);
 
             Rectangle view = new Rectangle(pad, 138, contentW, Height - 138 - 24);
             _viewport = view;
@@ -220,25 +367,34 @@ namespace WorkReminder
                 DrawEmpty(g, view, total, activeCount, doneCount);
                 return;
             }
-            // Two-column board: twice the cards fit at once, while every card keeps its
-            // progress bar, latest note and all three actions. Rows fill left to right.
-            int cols = 2;
-            int colGap = 14;
-            int colW = (view.Width - colGap * (cols - 1)) / cols;
-            int gridRows = (rows.Count + cols - 1) / cols;
-            int totalH = gridRows * RowH + (gridRows - 1) * RowGap;
+            // Ordered list: one full-width task per row. Active rows can be dragged by their
+            // left handle; completed rows stay below them without drag handles.
+            int totalH = rows.Count * RowH + (rows.Count - 1) * RowGap;
             _maxScroll = Math.Max(0, totalH - view.Height);
             ClampScroll();
             GraphicsState state = g.Save();
             g.SetClip(view);
             for (int i = 0; i < rows.Count; i++)
             {
-                int gridRow = i / cols;
-                int col = i % cols;
-                int y = view.Y + gridRow * (RowH + RowGap) - _scroll;
+                int y = view.Y + i * (RowH + RowGap) - _scroll;
                 if (y + RowH < view.Top - 2) continue;
                 if (y > view.Bottom + 2) break;
-                DrawRow(g, view, rows[i], view.X + col * (colW + colGap), y, colW, now, today);
+                DrawRow(g, view, rows[i], view.X, y, view.Width, now, today);
+            }
+            if (_dragging && _dragFromIndex >= 0 && _dragTargetIndex >= 0 && _dragTargetIndex != _dragFromIndex)
+            {
+                int stride = RowH + RowGap;
+                float lineY;
+                if (_dragTargetIndex < _dragFromIndex)
+                    lineY = view.Y + _dragTargetIndex * stride - _scroll - RowGap / 2f;
+                else
+                    lineY = view.Y + _dragTargetIndex * stride - _scroll + RowH + RowGap / 2f;
+                if (lineY >= view.Top && lineY <= view.Bottom)
+                {
+                    Ui.FillRounded(g, new RectangleF(view.X + 16, lineY - 2f, view.Width - 32, 4f), 2f, Theme.Green);
+                    Ui.Circle(g, view.X + 16, lineY, 5f, Theme.Green);
+                    Ui.Circle(g, view.X + view.Width - 16, lineY, 5f, Theme.Green);
+                }
             }
             g.Restore(state);
             if (_maxScroll > 0)
@@ -296,21 +452,49 @@ namespace WorkReminder
             Ui.DrawRounded(g, new RectangleF(row.X + 0.5f, row.Y + 0.5f, row.Width - 1f, row.Height - 1f), 17f, hover ? Theme.Hex("#DED8CA") : Theme.CardBorder, 1f);
             AddHit(Rectangle.Intersect(row, view), "row:" + rid, "点击编辑跟踪任务", delegate { _host.OpenEdit(item); });
 
+            if (!done)
+            {
+                Rectangle grip = new Rectangle(row.X + 8, row.Y + 15, 31, 48);
+                bool hovDrag = _hoverId == "drag:" + rid || _dragId == rid;
+                if (hovDrag) Ui.FillRounded(g, grip, 10f, _dragging && _dragId == rid ? Theme.GreenSoft : Theme.Hex("#EFF5F1"));
+                Color dotColor = hovDrag ? Theme.Green : Theme.Hex("#A7B3AD");
+                for (int gy = 0; gy < 3; gy++)
+                {
+                    Ui.Circle(g, grip.X + 11f, grip.Y + 15f + gy * 8.5f, 1.75f, dotColor);
+                    Ui.Circle(g, grip.X + 19f, grip.Y + 15f + gy * 8.5f, 1.75f, dotColor);
+                }
+                AddHit(Rectangle.Intersect(grip, view), "drag:" + rid, "按住手柄上下拖动，调整任务优先级", null);
+            }
+            else
+            {
+                Ui.Circle(g, row.X + 24f, row.Y + 40f, 9f, Theme.GreenSoft);
+                Ui.Icon(g, Theme.IcoCheck, 6.2f, Theme.Green, row.X + 15f, row.Y + 31f, 18f, 18f);
+            }
             Color accent = done ? Theme.Green : cc.Main;
-            Ui.FillRounded(g, new RectangleF(row.X + 14f, row.Y + 20f, 4f, 42f), 2f, accent);
+            Ui.FillRounded(g, new RectangleF(row.X + 42f, row.Y + 20f, 4f, 42f), 2f, accent);
 
-            int titleX = row.X + 30;
+            TrackingQuadrant quadrant = TrackingPriority.Of(item);
+            string qText = TrackingPriority.Badge(quadrant);
+            Font qFont = Theme.Ui(8.2f, true);
+            float qW = Math.Max(88f, Ui.Measure(g, qText, qFont) + 28f);
+            Rectangle updateRect = new Rectangle(row.Right - 204, row.Y + 16, 108, 34);
+            RectangleF qPill = new RectangleF(updateRect.X - 12 - qW, row.Y + 20, qW, 24);
+            Ui.FillRounded(g, qPill, 12f, TrackingPriority.Soft(quadrant));
+            Ui.Circle(g, qPill.X + 14f, qPill.Y + 12f, 3.3f, TrackingPriority.Accent(quadrant));
+            Ui.Text(g, qText, qFont, TrackingPriority.Dark(quadrant), new RectangleF(qPill.X + 23f, qPill.Y, qPill.Width - 27f, qPill.Height), StringAlignment.Near, StringAlignment.Center, false);
+            AddHit(Rectangle.Round(qPill), "quad:" + rid, "当前：" + qText + "。点击重新标记四象限", delegate { _host.OpenQuadrantPicker(item); });
+
+            int titleX = row.X + 56;
             if (item.Important)
             {
-                Ui.Icon(g, Theme.IcoStar, 9.2f, done ? Theme.Hex("#8DB9A5") : Theme.Hex("#E4A237"), row.X + 29, row.Y + 15, 22, 24);
+                Ui.Icon(g, Theme.IcoStar, 9.2f, done ? Theme.Hex("#8DB9A5") : Theme.Hex("#E4A237"), titleX - 1, row.Y + 15, 22, 24);
                 titleX += 23;
             }
-            Rectangle updateRect = new Rectangle(row.Right - 204, row.Y + 16, 108, 34);
-            int titleW = Math.Max(60, updateRect.X - 14 - titleX);
+            int titleW = Math.Max(60, (int)Math.Floor(qPill.X) - 14 - titleX);
             Ui.Text(g, item.Title, Theme.Ui(11.2f, true), done ? Theme.TextSoft : Theme.Text, new RectangleF(titleX, row.Y + 14, titleW, 28), StringAlignment.Near, StringAlignment.Center, true);
 
             // Progress bar
-            float barX = row.X + 30f;
+            float barX = row.X + 56f;
             float barY = row.Y + 61f;
             float barH = 10f;
             float barW = row.Right - 100f - barX;
@@ -349,8 +533,8 @@ namespace WorkReminder
             {
                 meta = "还没有进展记录，点击「更新进展」记录第一步";
             }
-            Ui.Icon(g, hasUpdates ? Theme.IcoClock : Theme.IcoRepeat, 8.2f, done ? Theme.Green : cc.Dark, row.X + 29, row.Y + 85, 19, 21);
-            Ui.Text(g, meta, Theme.Ui(8.5f), done ? Theme.TextMuted : (hasUpdates ? Theme.TextSoft : Theme.TextMuted), new RectangleF(row.X + 51, row.Y + 84, row.Width - 51 - 24, 24), StringAlignment.Near, StringAlignment.Center, true);
+            Ui.Icon(g, hasUpdates ? Theme.IcoClock : Theme.IcoRepeat, 8.2f, done ? Theme.Green : cc.Dark, row.X + 55, row.Y + 85, 19, 21);
+            Ui.Text(g, meta, Theme.Ui(8.5f), done ? Theme.TextMuted : (hasUpdates ? Theme.TextSoft : Theme.TextMuted), new RectangleF(row.X + 77, row.Y + 84, row.Width - 77 - 24, 24), StringAlignment.Near, StringAlignment.Center, true);
 
             // Update progress pill button
             bool hovUpd = _hoverId == "update:" + rid;
@@ -382,7 +566,12 @@ namespace WorkReminder
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) _tip.Dispose();
+            if (disposing)
+            {
+                _dragTimer.Stop();
+                _dragTimer.Dispose();
+                _tip.Dispose();
+            }
             base.Dispose(disposing);
         }
     }

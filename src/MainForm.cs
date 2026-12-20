@@ -664,6 +664,7 @@ namespace WorkReminder
             {
                 if (dlg.ShowDialog(this) == DialogResult.OK && dlg.ResultItem != null)
                 {
+                    if (dlg.ResultItem.Ongoing) dlg.ResultItem.TrackingOrder = NextTrackingOrderForNew();
                     _data.Items.Add(dlg.ResultItem);
                     ScheduleEngine.PruneRecords(_data, dlg.ResultItem);
                     SaveData();
@@ -685,6 +686,7 @@ namespace WorkReminder
                 if (dr == DialogResult.OK && dlg.ResultItem != null)
                 {
                     ScheduleItem updated = dlg.ResultItem;
+                    if (updated.Ongoing && !existing.Ongoing) updated.TrackingOrder = NextTrackingOrderForNew();
                     _data.Items[idx] = updated;
                     ScheduleEngine.PruneRecords(_data, updated);
                     SaveData();
@@ -764,7 +766,9 @@ namespace WorkReminder
             if (existing == null || !existing.Ongoing) return;
             DateTime now = DateTime.Now;
             int value = Math.Max(0, Math.Min(100, progress));
+            bool wasCompleted = existing.TrackingProgress >= 100;
             existing.TrackingProgress = value;
+            if (wasCompleted && value < 100) existing.TrackingOrder = NextTrackingOrderForNew();
             existing.TrackingUpdatedAtTicks = now.Ticks;
             existing.UpdatedAtTicks = now.Ticks;
             if (existing.TrackingUpdates == null) existing.TrackingUpdates = new List<TrackingUpdate>();
@@ -775,6 +779,77 @@ namespace WorkReminder
             update.UpdatedAtTicks = now.Ticks;
             existing.TrackingUpdates.Add(update);
             if (existing.TrackingUpdates.Count > 500) existing.TrackingUpdates.RemoveRange(0, existing.TrackingUpdates.Count - 500);
+            SaveData();
+            RefreshDataViews();
+        }
+
+        private int NextTrackingOrderForNew()
+        {
+            int min = int.MaxValue;
+            for (int i = 0; i < _data.Items.Count; i++)
+            {
+                ScheduleItem it = _data.Items[i];
+                if (!it.Ongoing || it.TrackingProgress >= 100) continue;
+                if (it.TrackingOrder < min) min = it.TrackingOrder;
+            }
+            if (min == int.MaxValue) return 0;
+            if (min == int.MinValue) return int.MinValue;
+            return min - 1;
+        }
+
+        /// <summary>Persist the manual priority order produced by dragging a tracking row.</summary>
+        public void ReorderTrackingTasks(List<string> orderedIds)
+        {
+            if (orderedIds == null || orderedIds.Count == 0) return;
+            Dictionary<string, int> desired = new Dictionary<string, int>();
+            for (int i = 0; i < orderedIds.Count; i++)
+            {
+                string id = orderedIds[i];
+                if (!string.IsNullOrEmpty(id) && !desired.ContainsKey(id)) desired[id] = desired.Count;
+            }
+            if (desired.Count == 0) return;
+            bool changed = false;
+            int extra = 0;
+            for (int i = 0; i < _data.Items.Count; i++)
+            {
+                ScheduleItem it = _data.Items[i];
+                if (!it.Ongoing || it.TrackingProgress >= 100) continue;
+                int wanted;
+                if (desired.TryGetValue(it.Id, out wanted)) { }
+                else wanted = desired.Count + extra++;
+                if (it.TrackingOrder != wanted)
+                {
+                    it.TrackingOrder = wanted;
+                    changed = true;
+                }
+            }
+            if (!changed) return;
+            SaveData();
+            RefreshDataViews();
+        }
+
+        public void OpenQuadrantPicker(ScheduleItem item)
+        {
+            if (item == null) return;
+            ScheduleItem existing = _data.Items.Find(delegate(ScheduleItem x) { return x.Id == item.Id; });
+            if (existing == null || !existing.Ongoing) return;
+            using (QuadrantDialog dlg = new QuadrantDialog(existing))
+            {
+                if (dlg.ShowDialog(this) == DialogResult.OK) ApplyQuadrant(existing, dlg.ResultQuadrant);
+            }
+        }
+
+        public void ApplyQuadrant(ScheduleItem item, TrackingQuadrant quadrant)
+        {
+            if (item == null) return;
+            ScheduleItem existing = _data.Items.Find(delegate(ScheduleItem x) { return x.Id == item.Id; });
+            if (existing == null || !existing.Ongoing) return;
+            bool important = quadrant == TrackingQuadrant.Q1 || quadrant == TrackingQuadrant.Q2;
+            bool urgent = quadrant == TrackingQuadrant.Q1 || quadrant == TrackingQuadrant.Q3;
+            if (existing.Important == important && existing.Urgent == urgent) return;
+            existing.Important = important;
+            existing.Urgent = urgent;
+            existing.UpdatedAtTicks = DateTime.Now.Ticks;
             SaveData();
             RefreshDataViews();
         }

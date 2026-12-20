@@ -26,6 +26,8 @@ if (-not $SkipTests) {
     $testSources = @(
         (Join-Path $tests 'Program.cs'),
         (Join-Path $src 'Models.cs'),
+        (Join-Path $src 'Theme.cs'),
+        (Join-Path $src 'TrackingPriority.cs'),
         (Join-Path $src 'ScheduleEngine.cs'),
         (Join-Path $src 'DataStore.cs'),
         (Join-Path $src 'ReminderScheduler.cs')
@@ -44,4 +46,3 @@ $sources = Get-ChildItem -LiteralPath $src -Filter '*.cs' | ForEach-Object { $_.
 if ($LASTEXITCODE -ne 0) { throw 'Application compilation failed.' }
 $info = Get-Item -LiteralPath $exe
 Write-Host ("Build succeeded: {0} ({1:N0} bytes)" -f $info.FullName, $info.Length)
-
