@@ -837,6 +837,15 @@ namespace WorkReminder
             SaveData();
         }
 
+        public void SetHomeTrackingTop(int count)
+        {
+            if (count < 1 || count > 8) return;
+            if (_data.Settings.HomeTrackingTop == count) return;
+            _data.Settings.HomeTrackingTop = count;
+            SaveData();
+            RefreshDataViews();
+        }
+
         public void SetMinimizeToTray(bool enabled)
         {
             _data.Settings.MinimizeToTrayOnClose = enabled;

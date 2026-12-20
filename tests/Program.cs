@@ -357,8 +357,9 @@ namespace WorkReminder.Tests
                 data.Items.Add(a);
                 data.Settings.DefaultReminderMinutes = 30;
                 data.Settings.SoundEnabled = false;
-                data.Settings.MinimizeToTrayOnClose = false;
-                data.Settings.OrbPositionSaved = true;
+            data.Settings.MinimizeToTrayOnClose = false;
+            data.Settings.HomeTrackingTop = 3;
+            data.Settings.OrbPositionSaved = true;
                 data.Settings.OrbX = 2432;
                 data.Settings.OrbY = 379;
                 OccurrenceRecord r = ScheduleEngine.GetOrCreateRecord(data, a.Id, a.Start.Ticks);
@@ -383,8 +384,10 @@ namespace WorkReminder.Tests
                 Equal(b.Id, a.Id, "id roundtrip");
                 Equal(loaded.Settings.DefaultReminderMinutes, 30, "settings reminder roundtrip");
                 Check(!loaded.Settings.SoundEnabled, "sound setting roundtrip");
-                Check(!loaded.Settings.MinimizeToTrayOnClose, "tray setting roundtrip");
-                Check(loaded.Settings.OrbPositionSaved && loaded.Settings.OrbX == 2432 && loaded.Settings.OrbY == 379, "floating orb position roundtrip");
+            Check(!loaded.Settings.MinimizeToTrayOnClose, "tray setting roundtrip");
+            Equal(loaded.Settings.HomeTrackingTop, 3, "homepage tracking TOP setting roundtrip");
+            Equal(new AppSettings().HomeTrackingTop, 5, "homepage tracking TOP defaults to five");
+            Check(loaded.Settings.OrbPositionSaved && loaded.Settings.OrbX == 2432 && loaded.Settings.OrbY == 379, "floating orb position roundtrip");
                 Equal(loaded.Records.Count, 1, "records roundtrip");
                 Check(loaded.Records[0].Completed && loaded.Records[0].Muted && loaded.Records[0].OccurrenceTicks == a.Start.Ticks, "record fields roundtrip");
 
@@ -520,6 +523,7 @@ namespace WorkReminder.Tests
                 Check(oddLoaded.Items[0].TrackingProgress == 100 && oddLoaded.Items[0].TrackingUpdates[0].Progress == 0, "invalid tracking progress clamped");
                 Check(oddLoaded.Items[0].Repeat == RepeatKind.None && oddLoaded.Items[0].ReminderMinutes == -1, "imported ongoing task forced non-alerting");
                 Check(!oddLoaded.Items[0].Urgent && oddLoaded.Items[0].TrackingOrder == 0, "legacy ongoing task defaults to urgent false and fallback order");
+                Equal(oddLoaded.Settings.HomeTrackingTop, 5, "missing homepage TOP setting normalizes to five");
             }
             finally
             {

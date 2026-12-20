@@ -106,6 +106,11 @@ namespace WorkReminder
             {
                 data.Settings.DefaultReminderMinutes = defaults.DefaultReminderMinutes;
             }
+            if (data.Settings.HomeTrackingTop < 1 || data.Settings.HomeTrackingTop > 8)
+            {
+                // Missing from older profiles (0) or out of range: use the calm default TOP 5.
+                data.Settings.HomeTrackingTop = defaults.HomeTrackingTop;
+            }
             DateTime now = DateTime.Now;
             HashSet<string> seen = new HashSet<string>();
             for (int i = data.Items.Count - 1; i >= 0; i--)
