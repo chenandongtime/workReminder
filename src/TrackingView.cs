@@ -22,6 +22,7 @@ namespace WorkReminder
         private int _dragTargetIndex = -1;
         private int _dragActiveCount;
         private int _dragLastMouseY;
+        private bool _physicalHold;
         private string _armedId;
         private Point _armedStart;
         private int _tab; // 0 all, 1 active, 2 completed
@@ -168,9 +169,11 @@ namespace WorkReminder
                 {
                     _armedId = rid;
                     _armedStart = e.Location;
+                    _physicalHold = false;
                     Cursor = Cursors.SizeAll;
                     Invalidate();
                     try { Capture = true; } catch { }
+                    _dragTimer.Start();
                 }
             }
             _pressedRegion = h;
@@ -188,6 +191,7 @@ namespace WorkReminder
                 _dragId = null;
                 _dragging = false;
                 _dragTimer.Stop();
+                _physicalHold = false;
                 try { Capture = false; } catch { }
                 Cursor = Cursors.Default;
                 _hoverId = null;
@@ -199,6 +203,8 @@ namespace WorkReminder
                 return;
             }
             _armedId = null;
+            _physicalHold = false;
+            _dragTimer.Stop();
             HitRegion pressed = _pressedRegion;
             _pressedRegion = null;
             try { Capture = false; } catch { }
@@ -227,24 +233,9 @@ namespace WorkReminder
         protected override void OnMouseCaptureChanged(EventArgs e)
         {
             base.OnMouseCaptureChanged(e);
-            if (_dragId != null && !Capture)
-            {
-                _dragId = null;
-                _dragging = false;
-                _dragTimer.Stop();
-                _dragFromIndex = -1;
-                _dragTargetIndex = -1;
-                _dragActiveCount = 0;
-                Cursor = Cursors.Default;
-                Invalidate();
-            }
-            if (_armedId != null && !Capture)
-            {
-                _armedId = null;
-                _pressedRegion = null;
-                Cursor = Cursors.Default;
-                Invalidate();
-            }
+            // Losing capture can happen for benign reasons (a tooltip, focus change or the
+            // pointer briefly leaving the child). Keep the pending drag alive: the polling
+            // timer below reads the physical button and cursor and can finish the gesture.
         }
 
         private void StartDrag(string id, Point start)
@@ -260,6 +251,7 @@ namespace WorkReminder
             _pressedRegion = null;
             if (_dragId == null) return;
             try { Capture = true; } catch { }
+            _dragTimer.Start();
             _tip.SetToolTip(this, "");
         }
 
@@ -317,6 +309,7 @@ namespace WorkReminder
 
         private void DragTimer_Tick(object sender, EventArgs e)
         {
+            PollPhysicalPointer();
             if (!_dragging || _dragId == null || _dragActiveCount <= 0) return;
             int delta = 0;
             if (_dragLastMouseY < _viewport.Top + 54 && _scroll > 0)
@@ -330,6 +323,69 @@ namespace WorkReminder
             if (delta == 0) return;
             _scroll += delta;
             UpdateDragTarget(_dragLastMouseY);
+            Invalidate();
+        }
+
+        /// <summary>
+        /// Fallback for physical mouse input: Windows can drop mouse-move messages or revoke
+        /// capture during a gesture. Poll the actual left-button state and pointer position
+        /// while a drag is armed or active so it still starts and commits. Synthetic
+        /// window-message input does not change Control.MouseButtons and is left untouched.
+        /// </summary>
+        private void PollPhysicalPointer()
+        {
+            if (_armedId == null && _dragId == null) return;
+            bool held = (Control.MouseButtons & MouseButtons.Left) != 0;
+            if (held)
+            {
+                _physicalHold = true;
+                Point p = PointToClient(Cursor.Position);
+                if (_armedId != null && _dragId == null)
+                {
+                    if (!TrackingReorder.CrossedDragThreshold(_armedStart.Y, p.Y)) return;
+                    string id = _armedId;
+                    Point start = _armedStart;
+                    _armedId = null;
+                    StartDrag(id, start);
+                }
+                if (_dragId == null) return;
+                if (!_dragging)
+                {
+                    if (TrackingReorder.CrossedDragThreshold(_dragStart.Y, p.Y)) BeginActiveDrag(p.Y);
+                }
+                else
+                {
+                    _dragLastMouseY = p.Y;
+                    UpdateDragTarget(p.Y);
+                    Invalidate();
+                }
+                return;
+            }
+            if (!_physicalHold) return;
+            _physicalHold = false;
+            if (_dragId != null)
+            {
+                string id = _dragId;
+                bool moved = _dragging;
+                int target = _dragTargetIndex;
+                _dragId = null;
+                _dragging = false;
+                _dragFromIndex = -1;
+                _armedId = null;
+                _pressedRegion = null;
+                _dragTimer.Stop();
+                try { Capture = false; } catch { }
+                Cursor = Cursors.Default;
+                _hoverId = null;
+                if (moved) CommitDrag(id, target);
+                Invalidate();
+                return;
+            }
+            _armedId = null;
+            _pressedRegion = null;
+            _dragTimer.Stop();
+            try { Capture = false; } catch { }
+            Cursor = Cursors.Default;
             Invalidate();
         }
 
