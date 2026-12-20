@@ -54,6 +54,7 @@ namespace WorkReminder
         private FormWindowState _mainStateBeforeOrb;
         private Bitmap _orbSnapshot;
         private Action _afterOrbRestore;
+        private bool _liveWindowPrepared;
 
         public AppData Data { get { return _data; } }
         public string CategoryFilter { get { return _categoryFilter; } }
@@ -903,6 +904,7 @@ namespace WorkReminder
             _mainStateBeforeOrb = stateBefore;
             _orbMode = true;
             _restoringFromOrb = false;
+            _liveWindowPrepared = false;
             Point orbLocation = ResolveOrbLocation(source);
 
             if (snapshot != null)
@@ -979,6 +981,7 @@ namespace WorkReminder
             // Freeze the orb on its last frame (still visible) so the expansion overlay gets the
             // whole UI thread and can cross-fade smoothly over the ball.
             if (_orb != null && !_orb.IsDisposed) _orb.StopAnimation();
+            _liveWindowPrepared = false;
             try
             {
                 OrbMorphOverlay morph = new OrbMorphOverlay(_orbSnapshot, _mainBoundsBeforeOrb, orbCenter,
@@ -989,6 +992,13 @@ namespace WorkReminder
                     // real orb underneath at this exact moment so it cannot reappear as a second
                     // trailing ball once the bubble starts travelling toward the main window.
                     if (_orb != null && !_orb.IsDisposed) { try { _orb.Hide(); } catch { } }
+                };
+                morph.LiveWindowRequested += delegate
+                {
+                    // The snapshot has reached full-window bounds. Paint the real window beneath
+                    // it now, then let the overlay fade its remaining opacity to zero over the
+                    // live window. The final handoff is therefore a cross-fade, not a sharp swap.
+                    PrepareLiveWindowUnderOverlay();
                 };
                 _orbMorph = morph;
                 morph.Show();
@@ -1004,16 +1014,21 @@ namespace WorkReminder
         {
             if (_exiting) return;
             OrbMorphOverlay morph = _orbMorph;
-            _orbMorph = null;
             FloatingOrbForm orb = _orb;
             _orb = null;
             if (orb != null)
             {
                 try { orb.StopAnimation(); orb.Hide(); } catch { }
             }
-            // Paint the real window while the opaque final overlay frame still covers it, then
-            // remove the overlay and the already-hidden orb in one UI-thread turn.
-            RestoreMainWindowCore();
+            if (!_liveWindowPrepared)
+            {
+                // Fallback path when no snapshot could be rendered: show the real window directly.
+                RestoreMainWindowCore();
+            }
+            _orbMorph = null;
+            // On the normal path the overlay is already fully transparent and the real window
+            // has been painted, activated and positioned in the top-most band above/below it.
+            // Removing the transparent layer is now visually a no-op.
             if (morph != null)
             {
                 try { morph.Hide(); morph.Close(); morph.Dispose(); } catch { }
@@ -1025,6 +1040,7 @@ namespace WorkReminder
             if (_orbSnapshot != null) { try { _orbSnapshot.Dispose(); } catch { } _orbSnapshot = null; }
             _orbMode = false;
             _restoringFromOrb = false;
+            _liveWindowPrepared = false;
             UpdateTraySummary();
             Action next = _afterOrbRestore;
             _afterOrbRestore = null;
@@ -1035,12 +1051,42 @@ namespace WorkReminder
             }));
         }
 
+        /// <summary>
+        /// Called by the morph layer at full-window bounds, before its final fade-out. The live
+        /// window is rendered completely while still hidden behind the opaque top-most overlay,
+        /// then the overlay is reasserted above it so it can dissolve smoothly into the real UI.
+        /// </summary>
+        private void PrepareLiveWindowUnderOverlay()
+        {
+            if (_liveWindowPrepared || _exiting || !_orbMode) return;
+            _liveWindowPrepared = true;
+            try { TopMost = false; } catch { }
+            ShowRestoredWindowAndPaint();
+            // Fully painted now: join the top-most band so no other application can cover the
+            // final fade, then put the dissolving overlay back above the live window.
+            try { TopMost = true; } catch { }
+            Activate();
+            try { Native.SetForegroundWindow(Handle); } catch { }
+            if (_orbMorph != null && !_orbMorph.IsDisposed)
+            {
+                try { _orbMorph.BringToFront(); } catch { }
+            }
+        }
+
         private void RestoreMainWindowCore()
         {
             // The orb and its expansion overlay are top-most. The restored window must join that
             // band before the overlay is removed, otherwise it can be shown behind whichever app
             // currently has focus (which looks like the window flashing away).
             try { TopMost = true; } catch { }
+            ShowRestoredWindowAndPaint();
+            Activate();
+            BringToFront();
+            try { Native.SetForegroundWindow(Handle); } catch { }
+        }
+
+        private void ShowRestoredWindowAndPaint()
+        {
             if (!Visible) Show();
             if (_mainStateBeforeOrb == FormWindowState.Maximized)
             {
@@ -1057,9 +1103,6 @@ namespace WorkReminder
             UpdateTraySummary();
             Invalidate();
             Refresh();
-            Activate();
-            BringToFront();
-            try { Native.SetForegroundWindow(Handle); } catch { }
         }
 
         private void ResetTopMostAfterRestore()

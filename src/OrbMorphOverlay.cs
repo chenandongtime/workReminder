@@ -26,18 +26,31 @@ namespace WorkReminder
         private readonly Action _completed;
         private readonly Timer _timer;
         private readonly Stopwatch _clock = new Stopwatch();
+        private readonly Stopwatch _fadeClock = new Stopwatch();
         private readonly int _duration;
         private bool _signaled;
         private bool _started;
         private bool _coveredSignaled;
+        private bool _fadeOutPhase;
+        private Bitmap _fullFrame;
+        private FrameGeometry _fullFrameGeo;
         private static int _diagnosticsWritten;
+        private static readonly bool TraceEnabled = Environment.GetEnvironmentVariable("WORKREMINDER_ANIM_TRACE") == "1";
+        private static readonly Stopwatch TraceWatch = Stopwatch.StartNew();
 
         /// <summary>Raised once the fading snapshot has become fully opaque and fully covers the orb.</summary>
         public event Action Covered;
+        /// <summary>Raised when the snapshot has reached full-window bounds and the live window should be painted underneath for the final cross-fade.</summary>
+        public event Action LiveWindowRequested;
 
         // Restore: the snapshot stays concentric with the real orb while it fades in and grows.
-        private const float ExpandFadeFraction = 0.32f;
+        private const float ExpandFadeFraction = 0.28f;
+        // By 86% of the restore growth timeline the snapshot has reached the exact full-window
+        // bounds. A separate clock then drives a guaranteed cross-fade to the live window, even
+        // if preparing the real window underneath took a few milliseconds.
+        private const float ExpandGeometryEnd = 0.86f;
         private const float OrbAnchorMorph = 0.80f;
+        private const float FadeOutDurationMs = 110f;
 
         private struct FrameGeometry
         {
@@ -53,7 +66,7 @@ namespace WorkReminder
             _orbDiameter = orbDiameter;
             _expanding = expanding;
             _completed = completed;
-            _duration = expanding ? 460 : 340;
+            _duration = expanding ? 500 : 340;
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
@@ -96,8 +109,9 @@ namespace WorkReminder
             if (_started) return;
             _started = true;
             _clock.Restart();
-            try { Present(0f); }
+            try { PresentGrowth(0f); }
             catch (Exception ex) { LogIssue("initial frame " + ex); }
+            Trace("first-frame presented");
             _timer.Start();
         }
 
@@ -110,30 +124,62 @@ namespace WorkReminder
 
         private void OnTick(object sender, EventArgs e)
         {
-            float raw = (float)Math.Min(1.0, _clock.Elapsed.TotalMilliseconds / _duration);
             try
             {
-                Present(raw);
-                if (_expanding && !_coveredSignaled && raw >= ExpandFadeFraction)
+                if (_expanding)
                 {
-                    _coveredSignaled = true;
-                    Action h = Covered;
-                    if (h != null) h();
+                    if (_fadeOutPhase)
+                    {
+                        float fade = (float)Math.Min(1.0, _fadeClock.Elapsed.TotalMilliseconds / FadeOutDurationMs);
+                        int alpha = PresentFadeOut(fade);
+                        Trace("fade-out fade=" + fade.ToString("0.000") + " intensity=" + alpha);
+                        if (fade >= 1f) SignalCompleted();
+                        return;
+                    }
+                    float raw = (float)Math.Min(1.0, _clock.Elapsed.TotalMilliseconds / _duration);
+                    if (!_coveredSignaled && raw >= ExpandFadeFraction)
+                    {
+                        _coveredSignaled = true;
+                        Action h = Covered;
+                        if (h != null) h();
+                    }
+                    if (raw >= ExpandGeometryEnd)
+                    {
+                        // First frame at exact full-window bounds: the snapshot is still fully
+                        // opaque. Ask the host to paint the live window beneath it now.
+                        Action live = LiveWindowRequested;
+                        if (live != null) live();
+                        PresentGrowth(raw);
+                        Trace("live window prepared; opaque full-window frame presented");
+                        // Start a fresh fade clock only after the host has finished preparing and
+                        // activating the real window, so the dissolve always gets its full frames.
+                        _fadeOutPhase = true;
+                        _fadeClock.Restart();
+                        return;
+                    }
+                    PresentGrowth(raw);
+                    return;
                 }
+                float collapseRaw = (float)Math.Min(1.0, _clock.Elapsed.TotalMilliseconds / _duration);
+                PresentGrowth(collapseRaw);
+                if (collapseRaw >= 1f) SignalCompleted();
             }
             catch (Exception ex)
             {
-                LogIssue("frame " + raw.ToString("0.000") + " " + ex);
+                LogIssue("frame at " + _clock.ElapsedMilliseconds + "ms " + ex);
             }
-            if (raw >= 1f && !_signaled)
+        }
+
+        private void SignalCompleted()
+        {
+            if (_signaled) return;
+            _signaled = true;
+            _timer.Stop();
+            Trace("completed");
+            Action cb = _completed;
+            if (cb != null && IsHandleCreated && !IsDisposed)
             {
-                _signaled = true;
-                _timer.Stop();
-                Action cb = _completed;
-                if (cb != null && IsHandleCreated && !IsDisposed)
-                {
-                    try { BeginInvoke(cb); } catch { }
-                }
+                try { BeginInvoke(cb); } catch { }
             }
         }
 
@@ -149,37 +195,84 @@ namespace WorkReminder
             catch { }
         }
 
-        private void Present(float raw)
+        private static void Trace(string text)
         {
-            float eased = Smooth(raw);
+            if (!TraceEnabled) return;
+            try
+            {
+                Directory.CreateDirectory(DataStore.DataDirectory);
+                File.AppendAllText(Path.Combine(DataStore.DataDirectory, "orb-animation-trace.log"), TraceWatch.ElapsedMilliseconds + "ms " + text + Environment.NewLine);
+            }
+            catch { }
+        }
+
+        private void PresentGrowth(float raw)
+        {
+            float geometryRaw = _expanding ? Math.Min(1f, raw / ExpandGeometryEnd) : raw;
+            float eased = Smooth(geometryRaw);
             // Collapse: full window (morph 0) -> orb-sized circle (morph 1).
             // Restore: circle (morph 1) -> full window (morph 0).
             float morph = _expanding ? 1f - eased : eased;
-            FrameGeometry geo = Geometry(morph);
             int intensity = 255;
             if (_expanding)
             {
                 float fade = Smooth(Math.Min(1f, raw / ExpandFadeFraction));
+                // Fade the snapshot IN over the real orb during the first part of the bloom.
                 intensity = Math.Max(1, (int)Math.Round(255f * fade));
-                if (raw >= 1f) intensity = 255;
+            }
+            RenderFrame(morph, intensity);
+        }
+
+        /// <summary>Final phase: the live window is painted underneath; dissolve the screenshot over it.</summary>
+        private int PresentFadeOut(float fade)
+        {
+            float visibility = Smooth(fade);
+            int intensity = (int)Math.Round(255f * (1f - visibility));
+            if (fade >= 1f) intensity = 0;
+            RenderFrame(0f, intensity);
+            return intensity;
+        }
+
+        private void RenderFrame(float morph, int intensity)
+        {
+            FrameGeometry geo = Geometry(morph);
+            // The final dissolve only changes global opacity of the exact full-window frame.
+            // Render that frame once and reuse its pixels, so every remaining fade tick is just
+            // one cheap atomic UpdateLayeredWindow present at the full timer cadence.
+            if (_expanding && morph <= 0f)
+            {
+                if (_fullFrame == null)
+                {
+                    Bitmap cached = new Bitmap(geo.W, geo.H, PixelFormat.Format32bppPArgb);
+                    using (Graphics cg = Graphics.FromImage(cached)) PaintSnapshot(cg, geo);
+                    _fullFrame = cached;
+                    _fullFrameGeo = geo;
+                }
+                PresentLayered(_fullFrame, _fullFrameGeo.X, _fullFrameGeo.Y, _fullFrameGeo.W, _fullFrameGeo.H, intensity);
+                return;
             }
             using (Bitmap frame = new Bitmap(geo.W, geo.H, PixelFormat.Format32bppPArgb))
             {
                 using (Graphics g = Graphics.FromImage(frame))
                 {
-                    g.Clear(Color.Transparent);
-                    g.SmoothingMode = SmoothingMode.AntiAlias;
-                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                    g.CompositingQuality = CompositingQuality.HighQuality;
-                    g.CompositingMode = CompositingMode.SourceOver;
-                    using (GraphicsPath clip = Ui.Rounded(new RectangleF(0, 0, geo.W, geo.H), geo.Radius))
-                    {
-                        g.SetClip(clip, CombineMode.Replace);
-                        g.DrawImage(_snapshot, new Rectangle(0, 0, geo.W, geo.H), 0, 0, _snapshot.Width, _snapshot.Height, GraphicsUnit.Pixel);
-                    }
+                    PaintSnapshot(g, geo);
                 }
                 PresentLayered(frame, geo.X, geo.Y, geo.W, geo.H, intensity);
+            }
+        }
+
+        private void PaintSnapshot(Graphics g, FrameGeometry geo)
+        {
+            g.Clear(Color.Transparent);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.CompositingQuality = CompositingQuality.HighQuality;
+            g.CompositingMode = CompositingMode.SourceOver;
+            using (GraphicsPath clip = Ui.Rounded(new RectangleF(0, 0, geo.W, geo.H), geo.Radius))
+            {
+                g.SetClip(clip, CombineMode.Replace);
+                g.DrawImage(_snapshot, new Rectangle(0, 0, geo.W, geo.H), 0, 0, _snapshot.Width, _snapshot.Height, GraphicsUnit.Pixel);
             }
         }
 
@@ -257,6 +350,7 @@ namespace WorkReminder
         {
             _timer.Stop();
             _timer.Dispose();
+            if (_fullFrame != null) { try { _fullFrame.Dispose(); } catch { } _fullFrame = null; }
             base.OnFormClosed(e);
         }
 
