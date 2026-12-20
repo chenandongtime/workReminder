@@ -70,6 +70,7 @@ namespace WorkReminder
         public const int IcoRight = 0xE76C;
         public const int IcoRefresh = 0xE72C;
         public const int IcoSave = 0xE74E;
+        public const int IcoFolder = 0xE8B7;
         public const int IcoDownload = 0xE896;
         public const int IcoUpload = 0xE898;
         public const int IcoSync = 0xE895;
