@@ -15,6 +15,7 @@ namespace WorkReminder
         Today,
         Calendar,
         All,
+        Tracking,
         Settings
     }
 
@@ -28,6 +29,7 @@ namespace WorkReminder
         private readonly TodayView _todayView;
         private readonly CalendarView _calendarView;
         private readonly AllEventsView _allView;
+        private readonly TrackingView _trackingView;
         private readonly SettingsView _settingsView;
         private readonly Timer _timer;
         private AppData _data;
@@ -92,6 +94,7 @@ namespace WorkReminder
             _todayView = new TodayView(this);
             _calendarView = new CalendarView(this);
             _allView = new AllEventsView(this);
+            _trackingView = new TrackingView(this);
             _settingsView = new SettingsView(this);
             _rightHost.Controls.Add(_todayView);
             _rightHost.Controls.Add(_calendarView);
@@ -100,7 +103,9 @@ namespace WorkReminder
             _todayView.Visible = true;
             _calendarView.Visible = false;
             _allView.Visible = false;
+            _trackingView.Visible = false;
             _settingsView.Visible = false;
+            _rightHost.Controls.Add(_trackingView);
             _settingsView.Rebind();
 
             _trayMenu = new ContextMenuStrip();
@@ -191,8 +196,9 @@ namespace WorkReminder
         private Rectangle NavToday { get { return new Rectangle(16, 164, 200, 46); } }
         private Rectangle NavCalendar { get { return new Rectangle(16, 212, 200, 46); } }
         private Rectangle NavAll { get { return new Rectangle(16, 260, 200, 46); } }
+        private Rectangle NavTracking { get { return new Rectangle(16, 308, 200, 46); } }
         private Rectangle NavSettings { get { return new Rectangle(16, ClientSize.Height - 134, 200, 46); } }
-        private Rectangle CategoryRect(int index) { return new Rectangle(20, 356 + index * 38, 200, 36); }
+        private Rectangle CategoryRect(int index) { return new Rectangle(20, 404 + index * 38, 200, 36); }
 
         private string ParentHitId(Point p)
         {
@@ -205,6 +211,7 @@ namespace WorkReminder
             if (NavToday.Contains(p)) return "navtoday";
             if (NavCalendar.Contains(p)) return "navcalendar";
             if (NavAll.Contains(p)) return "navall";
+            if (NavTracking.Contains(p)) return "navtracking";
             if (NavSettings.Contains(p)) return "navsettings";
             for (int i = 0; i < Catalog.Categories.Length; i++)
             {
@@ -248,6 +255,7 @@ namespace WorkReminder
             if (NavToday.Contains(e.Location)) { ShowView(ViewKind.Today); return; }
             if (NavCalendar.Contains(e.Location)) { ShowView(ViewKind.Calendar); return; }
             if (NavAll.Contains(e.Location)) { ShowView(ViewKind.All); return; }
+            if (NavTracking.Contains(e.Location)) { ShowView(ViewKind.Tracking); return; }
             if (NavSettings.Contains(e.Location)) { ShowView(ViewKind.Settings); return; }
             for (int i = 0; i < Catalog.Categories.Length; i++)
             {
@@ -392,7 +400,14 @@ namespace WorkReminder
         private int CategoryCount(string key)
         {
             int n = 0;
-            for (int i = 0; i < _data.Items.Count; i++) if (_data.Items[i].Category == key) n++;
+            for (int i = 0; i < _data.Items.Count; i++) if (!_data.Items[i].Ongoing && _data.Items[i].Category == key) n++;
+            return n;
+        }
+
+        private int ActiveTrackingCount()
+        {
+            int n = 0;
+            for (int i = 0; i < _data.Items.Count; i++) if (_data.Items[i].Ongoing && _data.Items[i].TrackingProgress < 100) n++;
             return n;
         }
 
@@ -434,9 +449,11 @@ namespace WorkReminder
             DrawNav(g, NavToday, Theme.IcoHome, "今日", _view == ViewKind.Today, _hoverId == "navtoday");
             DrawNav(g, NavCalendar, Theme.IcoCalendar, "日历", _view == ViewKind.Calendar, _hoverId == "navcalendar");
             DrawNav(g, NavAll, Theme.IcoList, "全部日程", _view == ViewKind.All && _categoryFilter == null, _hoverId == "navall");
+            int trackingActive = ActiveTrackingCount();
+            DrawNav(g, NavTracking, Theme.IcoSync, "持续跟踪", _view == ViewKind.Tracking, _hoverId == "navtracking", trackingActive > 0 ? trackingActive : -1);
 
-            using (Pen p = new Pen(Color.FromArgb(22, 255, 255, 255), 1f)) g.DrawLine(p, 34, 324, 198, 324);
-            Ui.Text(g, "日程分类", Theme.Ui(7.9f, true), Theme.SidebarFaint, new RectangleF(34, 334, 160, 20), StringAlignment.Near, StringAlignment.Center, false);
+            using (Pen p = new Pen(Color.FromArgb(22, 255, 255, 255), 1f)) g.DrawLine(p, 34, 372, 198, 372);
+            Ui.Text(g, "日程分类", Theme.Ui(7.9f, true), Theme.SidebarFaint, new RectangleF(34, 382, 160, 20), StringAlignment.Near, StringAlignment.Center, false);
             for (int i = 0; i < Catalog.Categories.Length; i++)
             {
                 CategoryInfo ci = Catalog.Categories[i];
@@ -463,7 +480,7 @@ namespace WorkReminder
             Ui.Text(g, note, pf, Theme.SidebarFaint, new RectangleF(nx + 11f, ny - 4f, pw + 8f, 24f), StringAlignment.Near, StringAlignment.Center, false);
         }
 
-        private void DrawNav(Graphics g, Rectangle r, int icon, string label, bool active, bool hover)
+        private void DrawNav(Graphics g, Rectangle r, int icon, string label, bool active, bool hover, int badge = -1)
         {
             if (active) Ui.FillRounded(g, r, 13f, Theme.SidebarActive);
             else if (hover) Ui.FillRounded(g, r, 13f, Theme.SidebarHover);
@@ -474,6 +491,11 @@ namespace WorkReminder
             }
             Ui.Icon(g, icon, 11.4f, active ? Theme.Mint : (hover ? Theme.SidebarText : Theme.Hex("#8FB5A9")), r.X + 18, r.Y + 12, 23, 23);
             Ui.Text(g, label, Theme.Ui(9.8f, active), active ? Color.White : (hover ? Theme.SidebarText : Theme.Hex("#BFD6CE")), new RectangleF(r.X + 52, r.Y, 132, r.Height), StringAlignment.Near, StringAlignment.Center, false);
+            if (badge >= 0)
+            {
+                string bt = badge > 99 ? "99+" : badge.ToString();
+                Ui.Text(g, bt, Theme.Num(8.3f, true), active ? Theme.Mint : Theme.SidebarMuted, new RectangleF(r.Right - 48, r.Y, 32, r.Height), StringAlignment.Far, StringAlignment.Center, false);
+            }
         }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -510,6 +532,11 @@ namespace WorkReminder
                     ShowView(ViewKind.Settings);
                     return true;
                 }
+                if (keyData == (Keys.Control | Keys.D5))
+                {
+                    ShowView(ViewKind.Tracking);
+                    return true;
+                }
                 if (keyData == (Keys.Control | Keys.F))
                 {
                     ShowView(ViewKind.All);
@@ -530,6 +557,7 @@ namespace WorkReminder
             if (kind == ViewKind.All) _allView.OnActivated();
             if (kind == ViewKind.Today) _todayView.Invalidate();
             if (kind == ViewKind.Calendar) _calendarView.OnActivated();
+            if (kind == ViewKind.Tracking) _trackingView.OnActivated();
             Invalidate();
         }
 
@@ -554,10 +582,12 @@ namespace WorkReminder
             _todayView.Visible = _view == ViewKind.Today;
             _calendarView.Visible = _view == ViewKind.Calendar;
             _allView.Visible = _view == ViewKind.All;
+            _trackingView.Visible = _view == ViewKind.Tracking;
             _settingsView.Visible = _view == ViewKind.Settings;
             if (_view == ViewKind.Today) _todayView.BringToFront();
             else if (_view == ViewKind.Calendar) _calendarView.BringToFront();
             else if (_view == ViewKind.All) _allView.BringToFront();
+            else if (_view == ViewKind.Tracking) _trackingView.BringToFront();
             else _settingsView.BringToFront();
         }
 
@@ -582,6 +612,7 @@ namespace WorkReminder
             _todayView.RefreshData();
             _calendarView.RefreshData();
             _allView.RefreshData();
+            _trackingView.RefreshData();
             UpdateTraySummary();
             if (_orb != null && !_orb.IsDisposed) _orb.SetPendingCount(ComputePendingCount());
             Invalidate();
@@ -613,14 +644,26 @@ namespace WorkReminder
 
         public void OpenNew(DateTime? date)
         {
+            OpenNewCore(date, false);
+        }
+
+        public void OpenNewOngoing()
+        {
+            OpenNewCore(null, true);
+        }
+
+        private void OpenNewCore(DateTime? date, bool startOngoing)
+        {
             DateTime start = DefaultStartFor(date);
-            using (EventDialog dlg = new EventDialog(null, _data.Settings, start))
+            using (EventDialog dlg = new EventDialog(null, _data.Settings, start, startOngoing))
             {
                 if (dlg.ShowDialog(this) == DialogResult.OK && dlg.ResultItem != null)
                 {
                     _data.Items.Add(dlg.ResultItem);
+                    ScheduleEngine.PruneRecords(_data, dlg.ResultItem);
                     SaveData();
                     RefreshDataViews();
+                    if (dlg.ResultItem.Ongoing) ShowView(ViewKind.Tracking);
                 }
             }
         }
@@ -641,6 +684,8 @@ namespace WorkReminder
                     ScheduleEngine.PruneRecords(_data, updated);
                     SaveData();
                     RefreshDataViews();
+                    if (updated.Ongoing && !existing.Ongoing) ShowView(ViewKind.Tracking);
+                    else if (!updated.Ongoing && existing.Ongoing) ShowView(ViewKind.All);
                 }
                 else if (dr == DialogResult.Yes && dlg.DeleteRequested)
                 {
@@ -659,9 +704,20 @@ namespace WorkReminder
 
         private void DeleteItem(ScheduleItem existing)
         {
-            string extra = existing.Repeat != RepeatKind.None ? "\n这是一项重复日程，删除后所有未来的重复提醒也会一并取消。" : "";
+            string title;
+            string extra;
+            if (existing.Ongoing)
+            {
+                title = "删除这项跟踪任务？";
+                extra = "\n这是一项持续跟踪任务，删除后它的进度和全部进展记录也会一并移除。";
+            }
+            else
+            {
+                title = "删除这项日程？";
+                extra = existing.Repeat != RepeatKind.None ? "\n这是一项重复日程，删除后所有未来的重复提醒也会一并取消。" : "";
+            }
             string msg = "确定要删除「" + existing.Title + "」吗？" + extra + "\n\n删除后无法恢复。";
-            if (!ConfirmDialog.Ask(this, "删除这项日程？", msg, "确认删除", true, Theme.IcoDelete)) return;
+            if (!ConfirmDialog.Ask(this, title, msg, "确认删除", true, Theme.IcoDelete)) return;
             if (_activeAlert != null && _activeAlert.Item.Id == existing.Id) CloseActivePopupSilently();
             string id = existing.Id;
             _data.Items.RemoveAll(delegate(ScheduleItem x) { return x.Id == id; });
@@ -678,6 +734,42 @@ namespace WorkReminder
             {
                 CloseActivePopupSilently();
             }
+            SaveData();
+            RefreshDataViews();
+        }
+
+        public void OpenProgressUpdate(ScheduleItem item)
+        {
+            if (item == null) return;
+            ScheduleItem existing = _data.Items.Find(delegate(ScheduleItem x) { return x.Id == item.Id; });
+            if (existing == null || !existing.Ongoing) return;
+            using (ProgressUpdateDialog dlg = new ProgressUpdateDialog(existing))
+            {
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    ApplyTrackingUpdate(existing, dlg.ResultProgress, dlg.ResultNote);
+                }
+            }
+        }
+
+        public void ApplyTrackingUpdate(ScheduleItem item, int progress, string note)
+        {
+            if (item == null) return;
+            ScheduleItem existing = _data.Items.Find(delegate(ScheduleItem x) { return x.Id == item.Id; });
+            if (existing == null || !existing.Ongoing) return;
+            DateTime now = DateTime.Now;
+            int value = Math.Max(0, Math.Min(100, progress));
+            existing.TrackingProgress = value;
+            existing.TrackingUpdatedAtTicks = now.Ticks;
+            existing.UpdatedAtTicks = now.Ticks;
+            if (existing.TrackingUpdates == null) existing.TrackingUpdates = new List<TrackingUpdate>();
+            TrackingUpdate update = new TrackingUpdate();
+            update.Progress = value;
+            update.Note = (note ?? "").Trim();
+            if (update.Note.Length > 1000) update.Note = update.Note.Substring(0, 1000);
+            update.UpdatedAtTicks = now.Ticks;
+            existing.TrackingUpdates.Add(update);
+            if (existing.TrackingUpdates.Count > 500) existing.TrackingUpdates.RemoveRange(0, existing.TrackingUpdates.Count - 500);
             SaveData();
             RefreshDataViews();
         }

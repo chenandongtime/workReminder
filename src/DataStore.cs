@@ -119,6 +119,42 @@ namespace WorkReminder
                 if (item.Title.Length > 160) item.Title = item.Title.Substring(0, 160);
                 if (item.Notes == null) item.Notes = "";
                 if (item.Notes.Length > 4000) item.Notes = item.Notes.Substring(0, 4000);
+                if (item.TrackingUpdates == null) item.TrackingUpdates = new List<TrackingUpdate>();
+                if (item.TrackingProgress < 0) item.TrackingProgress = 0;
+                if (item.TrackingProgress > 100) item.TrackingProgress = 100;
+                for (int u = item.TrackingUpdates.Count - 1; u >= 0; u--)
+                {
+                    TrackingUpdate upd = item.TrackingUpdates[u];
+                    if (upd == null || upd.UpdatedAtTicks <= 0 || upd.UpdatedAtTicks > DateTime.MaxValue.Ticks)
+                    {
+                        item.TrackingUpdates.RemoveAt(u);
+                        continue;
+                    }
+                    if (upd.Note == null) upd.Note = "";
+                    if (upd.Note.Length > 1000) upd.Note = upd.Note.Substring(0, 1000);
+                    if (upd.Progress < 0) upd.Progress = 0;
+                    if (upd.Progress > 100) upd.Progress = 100;
+                }
+                if (item.TrackingUpdates.Count > 500)
+                {
+                    item.TrackingUpdates.RemoveRange(0, item.TrackingUpdates.Count - 500);
+                }
+                if (item.Ongoing)
+                {
+                    // Ongoing tasks have no fixed time, recurrence or alarm.
+                    item.Repeat = RepeatKind.None;
+                    item.ReminderMinutes = -1;
+                    if (item.TrackingUpdatedAtTicks <= 0 || item.TrackingUpdatedAtTicks > DateTime.MaxValue.Ticks)
+                    {
+                        item.TrackingUpdatedAtTicks = (item.UpdatedAtTicks > 0 && item.UpdatedAtTicks <= DateTime.MaxValue.Ticks) ? item.UpdatedAtTicks : now.Ticks;
+                    }
+                }
+                else
+                {
+                    item.TrackingProgress = 0;
+                    item.TrackingUpdatedAtTicks = 0;
+                    item.TrackingUpdates.Clear();
+                }
                 if (!Enum.IsDefined(typeof(RepeatKind), item.Repeat)) item.Repeat = RepeatKind.None;
                 if (Array.IndexOf(Catalog.ReminderValues, item.ReminderMinutes) < 0) item.ReminderMinutes = -1;
                 bool known = false;

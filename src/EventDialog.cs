@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -22,16 +23,20 @@ namespace WorkReminder
         private readonly UiButton _cancel;
         private readonly UiButton _delete;
         private readonly UiButton _close;
+        private readonly UiButton _typeTimed;
+        private readonly UiButton _typeOngoing;
         private DateTime _dateValue;
         private int _hourValue;
         private int _minuteValue;
         private string _error = "";
         private DatePickerPopup _datePopup;
+        private bool _ongoing;
+        private readonly bool _wasOngoing;
 
         public ScheduleItem ResultItem { get; private set; }
         public bool DeleteRequested { get; private set; }
 
-        public EventDialog(ScheduleItem existing, AppSettings settings, DateTime defaultStart)
+        public EventDialog(ScheduleItem existing, AppSettings settings, DateTime defaultStart, bool startOngoing = false)
         {
             _isNew = existing == null;
             if (_isNew)
@@ -51,6 +56,8 @@ namespace WorkReminder
             _dateValue = _editing.Start.Date;
             _hourValue = _editing.Start.Hour;
             _minuteValue = _editing.Start.Minute;
+            _ongoing = _isNew ? startOngoing : _editing.Ongoing;
+            _wasOngoing = _ongoing;
 
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterParent;
@@ -76,6 +83,27 @@ namespace WorkReminder
             _close.TabStop = false;
             _close.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
             Controls.Add(_close);
+
+            _typeTimed = new UiButton();
+            _typeTimed.Text = "定时日程";
+            _typeTimed.FontSize = 8.9f;
+            _typeTimed.Radius = 10f;
+            _typeTimed.BackColor = Theme.Card;
+            _typeTimed.Location = new Point(338, 178);
+            _typeTimed.Size = new Size(101, 30);
+            _typeTimed.Click += delegate { SetOngoing(false); };
+            Controls.Add(_typeTimed);
+
+            _typeOngoing = new UiButton();
+            _typeOngoing.Text = "持续跟踪";
+            _typeOngoing.FontSize = 8.9f;
+            _typeOngoing.IconCode = Theme.IcoSync;
+            _typeOngoing.Radius = 10f;
+            _typeOngoing.BackColor = Theme.Card;
+            _typeOngoing.Location = new Point(445, 178);
+            _typeOngoing.Size = new Size(101, 30);
+            _typeOngoing.Click += delegate { SetOngoing(true); };
+            Controls.Add(_typeOngoing);
 
             _title = new UiTextInput(false);
             _title.Location = new Point(38, 126);
@@ -175,6 +203,33 @@ namespace WorkReminder
             _save.Size = new Size(136, 44);
             _save.Click += delegate { TrySave(); };
             Controls.Add(_save);
+            ApplyTypeVisibility();
+        }
+
+        private void SetOngoing(bool value)
+        {
+            if (_ongoing == value) return;
+            _ongoing = value;
+            ClearError();
+            ApplyTypeVisibility();
+        }
+
+        private void ApplyTypeVisibility()
+        {
+            bool timed = !_ongoing;
+            _typeTimed.Kind = timed ? UiButtonKind.Soft : UiButtonKind.Ghost;
+            _typeOngoing.Kind = _ongoing ? UiButtonKind.Soft : UiButtonKind.Ghost;
+            _typeTimed.Invalidate();
+            _typeOngoing.Invalidate();
+            Text = _isNew ? (_ongoing ? "新建跟踪任务" : "新建日程") : (_ongoing ? "编辑跟踪任务" : "编辑日程");
+            _save.Text = _isNew ? (_ongoing ? "保存任务" : "保存日程") : "保存修改";
+            _delete.Text = _ongoing ? "删除任务" : "删除日程";
+            _date.Visible = timed;
+            _hour.Visible = timed;
+            _minute.Visible = timed;
+            _repeat.Visible = timed;
+            _reminder.Visible = timed;
+            Invalidate();
         }
 
         private UiSelect MakeSelect(int x, int y, int w, int maxRows)
@@ -285,7 +340,8 @@ namespace WorkReminder
             DateTime start = new DateTime(_dateValue.Year, _dateValue.Month, _dateValue.Day, _hourValue, _minuteValue, 0, DateTimeKind.Unspecified);
             RepeatKind repeat = Catalog.RepeatValues[Math.Max(0, _repeat.SelectedIndex)];
             int reminder = Catalog.ReminderValues[Math.Max(0, _reminder.SelectedIndex)];
-            if (_isNew)
+            bool convertingOngoingToTimed = !_isNew && _wasOngoing && !_ongoing;
+            if (!_ongoing && (_isNew || convertingOngoingToTimed))
             {
                 if (repeat == RepeatKind.None && start < now.AddSeconds(-20))
                 {
@@ -306,10 +362,38 @@ namespace WorkReminder
             item.Title = title;
             item.Notes = _notes.Value.Trim();
             item.Start = start;
-            item.Repeat = repeat;
-            item.ReminderMinutes = reminder;
             item.Category = Catalog.Categories[Math.Max(0, _category.SelectedIndex)].Key;
             item.Important = _priority.SelectedIndex == 1;
+            bool editingExistingOngoing = !_isNew && _editing.Ongoing;
+            if (_ongoing)
+            {
+                item.Ongoing = true;
+                item.Repeat = RepeatKind.None;
+                item.ReminderMinutes = -1;
+                if (!editingExistingOngoing)
+                {
+                    item.TrackingProgress = 0;
+                    item.TrackingUpdatedAtTicks = now.Ticks;
+                    item.TrackingUpdates = new List<TrackingUpdate>();
+                }
+                else
+                {
+                    if (item.TrackingUpdates == null) item.TrackingUpdates = new List<TrackingUpdate>();
+                    if (item.TrackingUpdatedAtTicks <= 0) item.TrackingUpdatedAtTicks = now.Ticks;
+                }
+            }
+            else
+            {
+                item.Ongoing = false;
+                item.Repeat = repeat;
+                item.ReminderMinutes = reminder;
+                if (_wasOngoing)
+                {
+                    item.TrackingProgress = 0;
+                    item.TrackingUpdatedAtTicks = 0;
+                    item.TrackingUpdates = new List<TrackingUpdate>();
+                }
+            }
             item.UpdatedAtTicks = now.Ticks;
             if (_isNew) item.CreatedAtTicks = now.Ticks;
             ResultItem = item;
@@ -323,22 +407,39 @@ namespace WorkReminder
             Graphics g = e.Graphics;
             Ui.Prepare(g);
             Ui.DrawAppBadge(g, new RectangleF(38, 24, 42, 42));
-            Ui.Text(g, _isNew ? "新建日程" : "编辑日程", Theme.Ui(17f, true), Theme.Text, new RectangleF(94, 20, 360, 32), StringAlignment.Near, StringAlignment.Center, false);
-            Ui.Text(g, _isNew ? "记下重要的事，到点我会提醒你" : "调整安排，让计划始终贴合你的节奏", Theme.Ui(8.8f), Theme.TextMuted, new RectangleF(94, 50, 400, 22), StringAlignment.Near, StringAlignment.Center, false);
+            string heading = _ongoing ? (_isNew ? "新建跟踪任务" : "编辑跟踪任务") : (_isNew ? "新建日程" : "编辑日程");
+            string subheading = _ongoing ? "不设固定时间，持续记录每一次推进" : (_isNew ? "记下重要的事，到点我会提醒你" : "调整安排，让计划始终贴合你的节奏");
+            Ui.Text(g, heading, Theme.Ui(17f, true), Theme.Text, new RectangleF(94, 20, 380, 32), StringAlignment.Near, StringAlignment.Center, false);
+            Ui.Text(g, subheading, Theme.Ui(8.8f), Theme.TextMuted, new RectangleF(94, 50, 410, 22), StringAlignment.Near, StringAlignment.Center, false);
             using (Pen p = new Pen(Theme.Divider, 1f))
             {
                 g.DrawLine(p, 0, 92, ClientSize.Width, 92);
                 g.DrawLine(p, 0, 594, ClientSize.Width, 594);
             }
             DrawLabel(g, "日程标题", 38, 102, true);
-            DrawLabel(g, "日期与时间", 38, 186, false);
-            DrawLabel(g, "重复", 38, 270, false);
-            DrawLabel(g, "提醒", 304, 270, false);
+            DrawLabel(g, _ongoing ? "任务类型" : "日期与时间", 38, 186, false);
+            if (_ongoing)
+            {
+                RectangleF panel = new RectangleF(38, 210, 508, 126);
+                Ui.FillRounded(g, panel, 12f, Theme.Hex("#F0F7F3"));
+                Ui.DrawRounded(g, new RectangleF(panel.X + 0.5f, panel.Y + 0.5f, panel.Width - 1f, panel.Height - 1f), 12f, Theme.Hex("#D7E9DF"), 1f);
+                Ui.Circle(g, 69f, 250f, 19f, Theme.GreenSoft);
+                Ui.Icon(g, Theme.IcoSync, 12f, Theme.Green, 53f, 234f, 32f, 32f);
+                Ui.Text(g, "持续跟踪任务 · 不设固定时间", Theme.Ui(10.2f, true), Theme.GreenDark, new RectangleF(104, 225, 410, 26), StringAlignment.Near, StringAlignment.Center, false);
+                Ui.Text(g, "不会进入日历，也不会设置闹钟或弹窗提醒。", Theme.Ui(8.7f), Theme.TextSoft, new RectangleF(104, 254, 410, 22), StringAlignment.Near, StringAlignment.Center, false);
+                Ui.Text(g, "保存后放入「持续跟踪」列表，由你随时更新进度并记录进展。", Theme.Ui(8.7f), Theme.TextSoft, new RectangleF(104, 278, 426, 22), StringAlignment.Near, StringAlignment.Center, true);
+                Ui.Text(g, "适合调研、方案打磨、长期学习等需要持续推进的事项。", Theme.Ui(8.4f), Theme.TextMuted, new RectangleF(104, 302, 420, 20), StringAlignment.Near, StringAlignment.Center, true);
+            }
+            else
+            {
+                DrawLabel(g, "重复", 38, 270, false);
+                DrawLabel(g, "提醒", 304, 270, false);
+            }
             DrawLabel(g, "分类", 38, 352, false);
             DrawLabel(g, "重要程度", 304, 352, false);
             DrawLabel(g, "备注", 38, 434, false);
             Ui.Text(g, "选填", Theme.Ui(8.2f), Theme.TextMuted, new RectangleF(78, 434, 80, 18), StringAlignment.Near, StringAlignment.Center, false);
-            Ui.Text(g, ":", Theme.Num(10.5f, true), Theme.TextMuted, new RectangleF(413, 210, 18, 44), StringAlignment.Center, StringAlignment.Center, false);
+            if (!_ongoing) Ui.Text(g, ":", Theme.Num(10.5f, true), Theme.TextMuted, new RectangleF(413, 210, 18, 44), StringAlignment.Center, StringAlignment.Center, false);
             if (_error.Length > 0)
             {
                 Ui.Circle(g, 45f, 575f, 3f, Theme.Coral);
