@@ -7,8 +7,9 @@ namespace WorkReminder
 {
     internal static class Program
     {
-        public const string Version = "1.0.0";
+        public const string Version = "1.1.0";
         public static string CustomDataDirectory;
+        public static readonly uint ShowMainMessage = Native.RegisterWindowMessage("WorkReminder.ShowMainWindow");
 
         [STAThread]
         public static int Main(string[] args)
@@ -47,9 +48,15 @@ namespace WorkReminder
                     IntPtr existing = Native.FindWindow(null, "工作提醒");
                     if (existing != IntPtr.Zero)
                     {
-                        if (Native.IsIconic(existing)) Native.ShowWindow(existing, Native.SW_RESTORE);
-                        else Native.ShowWindow(existing, Native.SW_SHOW);
-                        Native.SetForegroundWindow(existing);
+                        // Ask the running instance to restore itself, whether it is minimized, hidden in
+                        // the tray, or currently folded into the floating orb.
+                        bool posted = Native.PostMessage(existing, ShowMainMessage, IntPtr.Zero, IntPtr.Zero);
+                        if (!posted)
+                        {
+                            if (Native.IsIconic(existing)) Native.ShowWindow(existing, Native.SW_RESTORE);
+                            else Native.ShowWindow(existing, Native.SW_SHOW);
+                            Native.SetForegroundWindow(existing);
+                        }
                     }
                     return 0;
                 }

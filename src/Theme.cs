@@ -345,7 +345,7 @@ namespace WorkReminder
             float u = height / 336f;
             float ox = cx - 256f * u;
             float oy = cy - 270f * u;
-            PointF P(float x, float y) { return new PointF(ox + x * u, oy + y * u); }
+            Func<float, float, PointF> P = delegate(float x, float y) { return new PointF(ox + x * u, oy + y * u); };
             using (GraphicsPath p = new GraphicsPath())
             {
                 p.StartFigure();

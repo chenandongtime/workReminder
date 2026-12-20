@@ -77,12 +77,19 @@ namespace WorkReminder
         public int DefaultReminderMinutes { get; set; }
         public bool SoundEnabled { get; set; }
         public bool MinimizeToTrayOnClose { get; set; }
+        /// <summary>Last floating-orb window position in screen pixels; remembered across launches.</summary>
+        public bool OrbPositionSaved { get; set; }
+        public int OrbX { get; set; }
+        public int OrbY { get; set; }
 
         public AppSettings()
         {
             DefaultReminderMinutes = 15;
             SoundEnabled = true;
             MinimizeToTrayOnClose = true;
+            OrbPositionSaved = false;
+            OrbX = 0;
+            OrbY = 0;
         }
     }
 

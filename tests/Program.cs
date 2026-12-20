@@ -356,6 +356,9 @@ namespace WorkReminder.Tests
                 data.Settings.DefaultReminderMinutes = 30;
                 data.Settings.SoundEnabled = false;
                 data.Settings.MinimizeToTrayOnClose = false;
+                data.Settings.OrbPositionSaved = true;
+                data.Settings.OrbX = 2432;
+                data.Settings.OrbY = 379;
                 OccurrenceRecord r = ScheduleEngine.GetOrCreateRecord(data, a.Id, a.Start.Ticks);
                 r.Completed = true;
                 r.CompletedAtTicks = D(2026, 12, 20, 15, 31).Ticks;
@@ -379,6 +382,7 @@ namespace WorkReminder.Tests
                 Equal(loaded.Settings.DefaultReminderMinutes, 30, "settings reminder roundtrip");
                 Check(!loaded.Settings.SoundEnabled, "sound setting roundtrip");
                 Check(!loaded.Settings.MinimizeToTrayOnClose, "tray setting roundtrip");
+                Check(loaded.Settings.OrbPositionSaved && loaded.Settings.OrbX == 2432 && loaded.Settings.OrbY == 379, "floating orb position roundtrip");
                 Equal(loaded.Records.Count, 1, "records roundtrip");
                 Check(loaded.Records[0].Completed && loaded.Records[0].Muted && loaded.Records[0].OccurrenceTicks == a.Start.Ticks, "record fields roundtrip");
 
