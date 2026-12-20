@@ -608,7 +608,10 @@ namespace WorkReminder
         private readonly Timer _timer;
         private readonly Stopwatch _clock = Stopwatch.StartNew();
         private readonly int _duration;
+        private const float ExpandFadeFraction = 0.32f;
+        private const float OrbAnchorMorph = 0.80f;
         private bool _signaled;
+        private bool _prepared;
 
         public OrbMorphOverlay(Bitmap snapshot, Rectangle windowRect, Point orbCenter, float orbDiameter, bool expanding, Action completed)
         {
@@ -618,7 +621,7 @@ namespace WorkReminder
             _orbDiameter = orbDiameter;
             _expanding = expanding;
             _completed = completed;
-            _duration = expanding ? 360 : 310;
+            _duration = expanding ? 440 : 330;
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
@@ -631,6 +634,9 @@ namespace WorkReminder
             _timer.Interval = 15;
             _timer.Tick += OnTick;
             ApplyProgress(_expanding ? 1f : 0f);
+            // When expanding, the real orb stays visible underneath and this snapshot blooms in
+            // over it instead of replacing it abruptly.
+            if (_expanding) Opacity = 0.01;
         }
 
         protected override CreateParams CreateParams
@@ -647,6 +653,12 @@ namespace WorkReminder
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
+            if (!_prepared)
+            {
+                _prepared = true;
+                _clock.Restart();
+                ApplyProgress(_expanding ? 1f : 0f);
+            }
             _timer.Start();
         }
 
@@ -663,8 +675,15 @@ namespace WorkReminder
             float eased = Smooth(raw);
             // Expanding: circle -> full window. Collapsing: full window -> circle.
             ApplyProgress(_expanding ? 1f - eased : eased);
+            if (_expanding)
+            {
+                float fade = Math.Min(1f, raw / ExpandFadeFraction);
+                fade = fade * fade * (3f - 2f * fade);
+                Opacity = 0.01 + 0.99 * fade;
+            }
             if (raw >= 1f && !_signaled)
             {
+                if (_expanding) Opacity = 1.0;
                 _signaled = true;
                 _timer.Stop();
                 Action cb = _completed;
@@ -683,8 +702,17 @@ namespace WorkReminder
             float h = _windowRect.Height + (_orbDiameter - _windowRect.Height) * m;
             float cx = _windowRect.Left + _windowRect.Width / 2f;
             float cy = _windowRect.Top + _windowRect.Height / 2f;
-            float tx = cx + (_orbCenter.X - cx) * m;
-            float ty = cy + (_orbCenter.Y - cy) * m;
+            // While the overlay is still small (m >= 0.80) it stays perfectly concentric with
+            // the real floating orb. This lets the orb bloom into the expanding snapshot instead
+            // of leaving a second ball trailing beside it. Only after it fully covers the orb
+            // does the bubble glide toward the main window's centre.
+            float travel = 0f;
+            if (m < OrbAnchorMorph)
+            {
+                travel = Smooth((OrbAnchorMorph - m) / OrbAnchorMorph);
+            }
+            float tx = _orbCenter.X + (cx - _orbCenter.X) * travel;
+            float ty = _orbCenter.Y + (cy - _orbCenter.Y) * travel;
             int iw = Math.Max(12, (int)Math.Round(w));
             int ih = Math.Max(12, (int)Math.Round(h));
             Bounds = new Rectangle((int)Math.Round(tx - w / 2f), (int)Math.Round(ty - h / 2f), iw, ih);

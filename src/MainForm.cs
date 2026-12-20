@@ -914,10 +914,13 @@ namespace WorkReminder
                         FloatingOrbForm.RestDiameter, false, OnCollapseAnimationFinished);
                     _orbMorph = morph;
                     morph.Show();
+                    // Force the fully opaque first frame onto the screen while the real window is
+                    // still underneath, so hiding it can never expose an empty desktop frame.
+                    morph.Refresh();
                 }
                 catch
                 {
-                    if (_orbMorph != null) { try { _orbMorph.Dispose(); } catch { } _orbMorph = null; }
+                    if (_orbMorph != null) { try { _orbMorph.Close(); _orbMorph.Dispose(); } catch { } _orbMorph = null; }
                 }
             }
 
@@ -940,7 +943,7 @@ namespace WorkReminder
             }
         }
 
-        /// <summary>Animate the orb away and grow the main window back. Optional callback runs after the UI is restored.</summary>
+        /// <summary>Bloom the orb into the main window again. Optional callback runs after the UI is restored.</summary>
         public void RestoreFromOrb(Action afterRestore)
         {
             if (!_orbMode || _restoringFromOrb || _exiting) return;
@@ -951,7 +954,9 @@ namespace WorkReminder
                 FinishOrbRestore();
                 return;
             }
-            _orb.PlayExit(BeginOrbExpansion);
+            // Let the click handler return first. The orb stays fully visible while the fresh
+            // snapshot is rendered, so there is no blank interval before the expansion starts.
+            BeginInvoke(new MethodInvoker(BeginOrbExpansion));
         }
 
         private void BeginOrbExpansion()
@@ -966,18 +971,22 @@ namespace WorkReminder
                 if (_orbSnapshot != null) { try { _orbSnapshot.Dispose(); } catch { } }
                 _orbSnapshot = fresh;
             }
-            if (_orb != null && !_orb.IsDisposed) _orb.Hide();
             if (_orbSnapshot == null)
             {
                 FinishOrbRestore();
                 return;
             }
+            // Freeze the orb on its last frame (still visible) so the expansion overlay gets the
+            // whole UI thread and can cross-fade smoothly over the ball.
+            if (_orb != null && !_orb.IsDisposed) _orb.StopAnimation();
             try
             {
                 OrbMorphOverlay morph = new OrbMorphOverlay(_orbSnapshot, _mainBoundsBeforeOrb, orbCenter,
                     FloatingOrbForm.RestDiameter, true, FinishOrbRestore);
                 _orbMorph = morph;
                 morph.Show();
+                morph.BringToFront();
+                morph.Refresh();
             }
             catch
             {
@@ -990,16 +999,22 @@ namespace WorkReminder
             if (_exiting) return;
             OrbMorphOverlay morph = _orbMorph;
             _orbMorph = null;
+            FloatingOrbForm orb = _orb;
+            _orb = null;
+            if (orb != null)
+            {
+                try { orb.StopAnimation(); orb.Hide(); } catch { }
+            }
+            // Paint the real window while the opaque final overlay frame still covers it, then
+            // remove the overlay and the already-hidden orb in one UI-thread turn.
             RestoreMainWindowCore();
             if (morph != null)
             {
                 try { morph.Hide(); morph.Close(); morph.Dispose(); } catch { }
             }
-            FloatingOrbForm orb = _orb;
-            _orb = null;
             if (orb != null)
             {
-                try { orb.StopAnimation(); orb.Hide(); orb.Close(); orb.Dispose(); } catch { }
+                try { orb.Close(); orb.Dispose(); } catch { }
             }
             if (_orbSnapshot != null) { try { _orbSnapshot.Dispose(); } catch { } _orbSnapshot = null; }
             _orbMode = false;
@@ -1007,11 +1022,19 @@ namespace WorkReminder
             UpdateTraySummary();
             Action next = _afterOrbRestore;
             _afterOrbRestore = null;
-            if (next != null) BeginInvoke(new MethodInvoker(next));
+            BeginInvoke(new MethodInvoker(delegate
+            {
+                ResetTopMostAfterRestore();
+                if (next != null) next();
+            }));
         }
 
         private void RestoreMainWindowCore()
         {
+            // The orb and its expansion overlay are top-most. The restored window must join that
+            // band before the overlay is removed, otherwise it can be shown behind whichever app
+            // currently has focus (which looks like the window flashing away).
+            try { TopMost = true; } catch { }
             if (!Visible) Show();
             if (_mainStateBeforeOrb == FormWindowState.Maximized)
             {
@@ -1027,6 +1050,16 @@ namespace WorkReminder
             UpdateLayout();
             UpdateTraySummary();
             Invalidate();
+            Refresh();
+            Activate();
+            BringToFront();
+            try { Native.SetForegroundWindow(Handle); } catch { }
+        }
+
+        private void ResetTopMostAfterRestore()
+        {
+            if (_exiting || _orbMode || !Visible) return;
+            try { TopMost = false; } catch { }
             Activate();
             BringToFront();
             try { Native.SetForegroundWindow(Handle); } catch { }
