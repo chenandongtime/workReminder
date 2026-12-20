@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
 namespace WorkReminder
@@ -16,6 +17,9 @@ namespace WorkReminder
         private readonly UiButton _close;
         private string _error = "";
         private int _hoverChip = -1;
+        private int _historyScroll;
+        private int _historyMaxScroll;
+        private Rectangle _historyView;
         private static readonly int[] Presets = new int[] { 0, 25, 50, 75, 100 };
         private Theme.CatColor _cc;
 
@@ -33,7 +37,7 @@ namespace WorkReminder
             StartPosition = FormStartPosition.CenterParent;
             ShowInTaskbar = false;
             BackColor = Theme.Card;
-            ClientSize = new Size(560, 512);
+            ClientSize = new Size(880, 512);
             DoubleBuffered = true;
             KeyPreview = true;
             AutoScaleMode = AutoScaleMode.None;
@@ -190,6 +194,23 @@ namespace WorkReminder
             }
         }
 
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            if (_historyView.Contains(e.Location) && _historyMaxScroll > 0)
+            {
+                int delta = -(e.Delta / 120) * 70;
+                if (delta == 0) delta = e.Delta > 0 ? -18 : 18;
+                int next = Math.Max(0, Math.Min(_historyMaxScroll, _historyScroll + delta));
+                if (next != _historyScroll)
+                {
+                    _historyScroll = next;
+                    Invalidate();
+                }
+                return;
+            }
+            base.OnMouseWheel(e);
+        }
+
         private string StatusText(int value)
         {
             if (value <= 0) return "尚未开始";
@@ -206,7 +227,7 @@ namespace WorkReminder
             Ui.Icon(g, Theme.IcoSync, 14f, _cc.Dark, 38f, 24f, 42f, 42f);
             Ui.Text(g, "更新进展", Theme.Ui(17f, true), Theme.Text, new RectangleF(94, 19, 360, 34), StringAlignment.Near, StringAlignment.Center, false);
             Ui.Text(g, _item.Title + "  ·  " + Catalog.CategoryName(_item.Category), Theme.Ui(8.8f), Theme.TextMuted,
-                new RectangleF(94, 51, ClientSize.Width - 150, 22), StringAlignment.Near, StringAlignment.Center, true);
+                new RectangleF(94, 51, 430, 22), StringAlignment.Near, StringAlignment.Center, true);
             using (Pen p = new Pen(Theme.Divider, 1f))
             {
                 g.DrawLine(p, 0, 92, ClientSize.Width, 92);
@@ -220,7 +241,7 @@ namespace WorkReminder
             string status = StatusText(value);
             Font sf = Theme.Ui(8.7f, true);
             float sw = Ui.Measure(g, status, sf) + 28f;
-            RectangleF pill = new RectangleF(ClientSize.Width - 38 - sw, 134, sw, 28);
+            RectangleF pill = new RectangleF(522 - sw, 134, sw, 28);
             Color pillBg = value >= 100 ? Theme.GreenSoft : (value <= 0 ? Theme.Hex("#F1EFE9") : _cc.Soft);
             Color pillFg = value >= 100 ? Theme.GreenDark : (value <= 0 ? Theme.TextMuted : _cc.Dark);
             Ui.FillRounded(g, pill, 14f, pillBg);
@@ -247,7 +268,112 @@ namespace WorkReminder
                 Ui.Text(g, _error, Theme.Ui(8.7f), Theme.Danger, new RectangleF(54, 391, 440, 22), StringAlignment.Near, StringAlignment.Center, false);
             }
             Ui.Text(g, "每次更新都会自动记录时间", Theme.Ui(8.2f), Theme.TextMuted, new RectangleF(38, 448, 230, 42), StringAlignment.Near, StringAlignment.Center, false);
+            DrawHistory(g);
             Ui.DrawRounded(g, new RectangleF(0.5f, 0.5f, ClientSize.Width - 1f, ClientSize.Height - 1f), 16f, Theme.FieldBorder, 1f);
+        }
+
+        private string HistoryTime(DateTime at)
+        {
+            return at.Year == DateTime.Now.Year ? at.ToString("M月d日 HH:mm") : at.ToString("yyyy年M月d日 HH:mm");
+        }
+
+        private static int MeasureNoteHeight(Graphics g, string text, Font font, float width)
+        {
+            SizeF size = g.MeasureString(text, font, new SizeF(width, 2000f));
+            return (int)Math.Ceiling(Math.Max(18f, size.Height + 2f));
+        }
+
+        private void DrawHistory(Graphics g)
+        {
+            RectangleF panel = new RectangleF(548, 104, 300, 316);
+            Ui.FillRounded(g, panel, 16f, Theme.Hex("#F4F8F5"));
+            Ui.DrawRounded(g, new RectangleF(panel.X + 0.5f, panel.Y + 0.5f, panel.Width - 1f, panel.Height - 1f), 16f, Theme.GreenBorder, 1f);
+            Ui.Circle(g, 570f, 125f, 10f, Theme.GreenSoft);
+            Ui.Icon(g, Theme.IcoClock, 7.2f, Theme.Green, 560f, 115f, 20f, 20f);
+            Ui.Text(g, "历史进展", Theme.Ui(10.2f, true), Theme.Text, new RectangleF(587, 111, 130, 28), StringAlignment.Near, StringAlignment.Center, false);
+            int count = _item.TrackingUpdates == null ? 0 : _item.TrackingUpdates.Count;
+            Ui.Text(g, "共 " + count + " 条", Theme.Ui(8.2f), Theme.TextMuted, new RectangleF(panel.Right - 94, 111, 76, 28), StringAlignment.Far, StringAlignment.Center, false);
+            _historyView = new Rectangle(556, 151, 272, 255);
+            if (count == 0)
+            {
+                _historyMaxScroll = 0;
+                _historyScroll = 0;
+                Ui.Circle(g, 702f, 244f, 30f, Theme.Hex("#E7F1EB"));
+                Ui.Icon(g, Theme.IcoClock, 17f, Theme.Green, 680f, 222f, 44f, 44f);
+                Ui.Text(g, "还没有历史进展记录", Theme.Ui(9.6f, true), Theme.TextSoft, new RectangleF(568, 286, 268, 26), StringAlignment.Center, StringAlignment.Center, false);
+                Ui.Text(g, "保存一次进展后，进度、说明和时间会留在这里，方便以后回顾。", Theme.Ui(8.4f), Theme.TextMuted,
+                    new RectangleF(585, 315, 234, 46), StringAlignment.Center, StringAlignment.Near, false, true);
+                return;
+            }
+            Ui.Text(g, count > 2 ? "按时间倒序 · 滚轮查看更早记录" : "按时间倒序 · 新记录在上方", Theme.Ui(7.9f), Theme.TextMuted,
+                new RectangleF(568, 133, 252, 17), StringAlignment.Near, StringAlignment.Center, false);
+
+            Font noteFont = Theme.Ui(8.55f);
+            int cardW = 260;
+            int textW = cardW - 24;
+            int total = 0;
+            for (int i = count - 1; i >= 0; i--)
+            {
+                TrackingUpdate u = _item.TrackingUpdates[i];
+                string body = (u.Note ?? "").Replace("\r\n", "\n").Replace("\r", "\n").Trim();
+                if (body.Length == 0) body = "进度更新为 " + u.Progress + "%";
+                int noteH = MeasureNoteHeight(g, body, noteFont, textW);
+                total += 10 + 22 + 6 + noteH + 12 + 8;
+            }
+            total -= 8;
+            _historyMaxScroll = Math.Max(0, total - _historyView.Height);
+            if (_historyScroll > _historyMaxScroll) _historyScroll = _historyMaxScroll;
+            if (_historyScroll < 0) _historyScroll = 0;
+
+            GraphicsState saved = g.Save();
+            g.SetClip(_historyView);
+            int y = _historyView.Y - _historyScroll;
+            for (int i = count - 1; i >= 0; i--)
+            {
+                TrackingUpdate u = _item.TrackingUpdates[i];
+                string body = (u.Note ?? "").Replace("\r\n", "\n").Replace("\r", "\n").Trim();
+                bool emptyNote = body.Length == 0;
+                if (emptyNote) body = "进度更新为 " + u.Progress + "%";
+                int noteH = MeasureNoteHeight(g, body, noteFont, textW);
+                int h = 10 + 22 + 6 + noteH + 12;
+                if (y + h >= _historyView.Top - 2 && y <= _historyView.Bottom + 2)
+                {
+                    RectangleF card = new RectangleF(_historyView.X, y, cardW, h);
+                    Ui.FillRounded(g, card, 12f, Theme.Card);
+                    Ui.DrawRounded(g, new RectangleF(card.X + 0.5f, card.Y + 0.5f, card.Width - 1f, card.Height - 1f), 12f, Theme.Hex("#E2EAE4"), 1f);
+                    bool ended = u.Progress >= 100;
+                    string pText = u.Progress + "%";
+                    Font pf = Theme.Num(8.2f, true);
+                    float pw = Math.Max(44f, Ui.Measure(g, pText, pf) + 18f);
+                    RectangleF progressPill = new RectangleF(card.X + 12, card.Y + 9, pw, 22);
+                    Ui.FillRounded(g, progressPill, 11f, ended ? Theme.GreenSoft : _cc.Soft);
+                    Ui.Text(g, pText, pf, ended ? Theme.GreenDark : _cc.Dark, progressPill, StringAlignment.Center, StringAlignment.Center, false);
+                    DateTime at = new DateTime(Math.Max(1, Math.Min(DateTime.MaxValue.Ticks, u.UpdatedAtTicks)), DateTimeKind.Unspecified);
+                    Ui.Text(g, HistoryTime(at), Theme.Ui(8.25f), Theme.TextSoft,
+                        new RectangleF(progressPill.Right + 7, card.Y + 8, card.Right - progressPill.Right - 58, 24), StringAlignment.Near, StringAlignment.Center, false);
+                    if (i == count - 1)
+                    {
+                        RectangleF newest = new RectangleF(card.Right - 48, card.Y + 11, 36, 18);
+                        Ui.FillRounded(g, newest, 9f, Theme.Hex("#FFF0E9"));
+                        Ui.Text(g, "最新", Theme.Ui(7.35f, true), Theme.CoralDark, newest, StringAlignment.Center, StringAlignment.Center, false);
+                    }
+                    Ui.Text(g, body, noteFont, emptyNote ? Theme.TextMuted : Theme.TextSoft,
+                        new RectangleF(card.X + 12, card.Y + 37, textW, noteH), StringAlignment.Near, StringAlignment.Near, false, true);
+                }
+                y += h + 8;
+            }
+            g.Restore(saved);
+
+            if (_historyMaxScroll > 0)
+            {
+                float trackX = 834f;
+                float trackTop = _historyView.Top + 2f;
+                float trackH = _historyView.Height - 4f;
+                Ui.FillRounded(g, new RectangleF(trackX, trackTop, 3f, trackH), 1.5f, Theme.Hex("#DCE8E0"));
+                float thumbH = Math.Max(32f, trackH * _historyView.Height / total);
+                float thumbY = trackTop + (trackH - thumbH) * _historyScroll / _historyMaxScroll;
+                Ui.FillRounded(g, new RectangleF(trackX, thumbY, 3f, thumbH), 1.5f, Theme.Hex("#9BBFAF"));
+            }
         }
     }
 }
