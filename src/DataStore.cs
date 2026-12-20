@@ -26,7 +26,7 @@ namespace WorkReminder
             {
                 if (string.IsNullOrEmpty(_dataDirectory))
                 {
-                    _dataDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "WorkReminder");
+                    _dataDirectory = DefaultDataDirectory;
                 }
                 return _dataDirectory;
             }
@@ -34,6 +34,103 @@ namespace WorkReminder
 
         public static string DataFile { get { return Path.Combine(DataDirectory, "data.json"); } }
         public static string BackupFile { get { return Path.Combine(DataDirectory, "data.bak.json"); } }
+
+        /// <summary>
+        /// Recommended per-user location. The environment override is only for isolated first-run
+        /// tests/demos; normal installations resolve to %APPDATA%\WorkReminder.
+        /// </summary>
+        public static string DefaultDataDirectory
+        {
+            get
+            {
+                string overrideRoot = Environment.GetEnvironmentVariable("WORKREMINDER_APPDATA_ROOT");
+                string appData = string.IsNullOrWhiteSpace(overrideRoot)
+                    ? Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)
+                    : overrideRoot.Trim();
+                return Path.Combine(appData, "WorkReminder");
+            }
+        }
+
+        /// <summary>Stable bootstrap pointer, kept outside any custom data directory.</summary>
+        public static string LocationPointerFile { get { return Path.Combine(DefaultDataDirectory, "data-location.txt"); } }
+
+        public static bool HasExistingData(string directory)
+        {
+            if (string.IsNullOrWhiteSpace(directory)) return false;
+            try
+            {
+                string d = Path.GetFullPath(directory.Trim().Trim('"'));
+                return File.Exists(Path.Combine(d, "data.json")) || File.Exists(Path.Combine(d, "data.bak.json"));
+            }
+            catch { return false; }
+        }
+
+        public static string ReadSavedDataLocation()
+        {
+            try
+            {
+                if (!File.Exists(LocationPointerFile)) return null;
+                string text = File.ReadAllText(LocationPointerFile, Encoding.UTF8).Trim().Trim('"');
+                if (text.Length == 0) return null;
+                return Path.GetFullPath(text);
+            }
+            catch { return null; }
+        }
+
+        public static void SaveDataLocation(string directory)
+        {
+            string full = Path.GetFullPath(directory.Trim().Trim('"'));
+            Directory.CreateDirectory(DefaultDataDirectory);
+            string temp = LocationPointerFile + ".tmp";
+            File.WriteAllText(temp, full, new UTF8Encoding(false));
+            try
+            {
+                if (File.Exists(LocationPointerFile)) File.Replace(temp, LocationPointerFile, null);
+                else File.Move(temp, LocationPointerFile);
+            }
+            catch
+            {
+                try { if (File.Exists(LocationPointerFile)) File.Delete(LocationPointerFile); } catch { }
+                File.Move(temp, LocationPointerFile);
+            }
+        }
+
+        public static bool IsWorkReminderDataFile(string path)
+        {
+            try
+            {
+                string json = File.ReadAllText(path, Encoding.UTF8);
+                Dictionary<string, object> root = Serializer.DeserializeObject(json) as Dictionary<string, object>;
+                return root != null && root.ContainsKey("Items") && root.ContainsKey("Settings");
+            }
+            catch { return false; }
+        }
+
+        /// <summary>Returns null when a folder is a safe data location, otherwise a user-facing reason.</summary>
+        public static string ValidateDataDirectory(string directory)
+        {
+            if (string.IsNullOrWhiteSpace(directory)) return "请选择一个用于保存数据的文件夹。";
+            string full;
+            try { full = Path.GetFullPath(directory.Trim().Trim('"')); }
+            catch (Exception ex) { return "这个位置不是有效的文件夹路径：" + ex.Message; }
+            try
+            {
+                Directory.CreateDirectory(full);
+                string probe = Path.Combine(full, ".workreminder-write-test-" + Guid.NewGuid().ToString("N") + ".tmp");
+                File.WriteAllText(probe, "ok");
+                File.Delete(probe);
+            }
+            catch (Exception ex)
+            {
+                return "无法在这个位置保存数据，请检查文件夹写入权限或换一个位置。\n\n" + ex.Message;
+            }
+            string existing = Path.Combine(full, "data.json");
+            if (File.Exists(existing) && !IsWorkReminderDataFile(existing))
+            {
+                return "该文件夹里已有一个不是工作提醒数据的 data.json。为避免出错，请选择另一个文件夹。";
+            }
+            return null;
+        }
 
         /// <summary>Use a custom data directory (command-line profile, portable mode or tests).</summary>
         public static void Configure(string directory)

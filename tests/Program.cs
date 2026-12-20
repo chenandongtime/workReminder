@@ -64,6 +64,7 @@ namespace WorkReminder.Tests
             OngoingTaskTests();
             TrackingReorderTests();
             PersistenceTests();
+            StorageLocationTests();
             Console.WriteLine();
             Console.WriteLine("PASSED " + _passed + "   FAILED " + _failed);
             return _failed == 0 ? 0 : 1;
@@ -444,6 +445,52 @@ namespace WorkReminder.Tests
             }
             finally
             {
+                DataStore.ResetForDefault();
+                try { Directory.Delete(root, true); } catch { }
+            }
+        }
+
+        private static void StorageLocationTests()
+        {
+            Section("first-run storage location");
+            string oldRoot = Environment.GetEnvironmentVariable("WORKREMINDER_APPDATA_ROOT");
+            string root = Path.Combine(Path.GetTempPath(), "WorkReminderLocationTests_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            try
+            {
+                Environment.SetEnvironmentVariable("WORKREMINDER_APPDATA_ROOT", root);
+                DataStore.ResetForDefault();
+                string def = DataStore.DefaultDataDirectory;
+                Equal(def, Path.Combine(root, "WorkReminder"), "default data directory lives under user app-data root");
+                Check(!DataStore.HasExistingData(def), "fresh profile has no existing data");
+                Check(DataStore.ReadSavedDataLocation() == null, "fresh profile has no saved location pointer");
+                Equal(DataStore.ValidateDataDirectory(def), (string)null, "default folder is writable and valid");
+                DataStore.Configure(def);
+                DataStore.Save(new AppData());
+                Check(DataStore.HasExistingData(def), "initialized profile recognized as existing");
+                Check(DataStore.IsWorkReminderDataFile(DataStore.DataFile), "freshly saved data recognized as WorkReminder format");
+
+                string custom = Path.Combine(root, "Custom Drive", "My Reminder Data");
+                Equal(DataStore.ValidateDataDirectory(custom), (string)null, "custom folder can be created and validated");
+                DataStore.Configure(custom);
+                AppData mine = new AppData();
+                mine.Items.Add(Item("放在自定义目录", D(2026, 12, 20, 18, 0), RepeatKind.None, 15));
+                DataStore.Save(mine);
+                DataStore.SaveDataLocation(custom);
+                Equal(DataStore.ReadSavedDataLocation(), Path.GetFullPath(custom), "custom location pointer roundtrip");
+                Check(File.Exists(Path.Combine(def, "data-location.txt")), "bootstrap pointer remains in default app-data folder");
+                DataStore.ResetForDefault();
+                Equal(DataStore.DataDirectory, def, "reset returns in-memory directory to default");
+
+                string unrelated = Path.Combine(root, "Unrelated");
+                Directory.CreateDirectory(unrelated);
+                File.WriteAllText(Path.Combine(unrelated, "data.json"), "{\"Other\":true}", Encoding.UTF8);
+                Check(DataStore.ValidateDataDirectory(unrelated) != null, "unrelated data.json is rejected to avoid overwriting");
+                Check(!DataStore.IsWorkReminderDataFile(Path.Combine(unrelated, "data.json")), "unrelated JSON is not a WorkReminder data file");
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("WORKREMINDER_APPDATA_ROOT", oldRoot);
                 DataStore.ResetForDefault();
                 try { Directory.Delete(root, true); } catch { }
             }

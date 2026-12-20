@@ -1,6 +1,6 @@
 # 工作提醒 · WorkReminder
 
-一款为 Windows 打造的原生日程提醒软件：记录每天的安排，在恰当的时间主动提醒你，让重要的事不被忙碌淹没。v1.1.0 新增 **悬浮球模式**，让日程助手安静地悬浮在桌面一角，需要时一点即回；v1.1.1–v1.1.3 持续打磨收放动画，直至逐像素原子合成与结尾交叉淡出；v1.2.0 新增 **持续跟踪任务**，没有固定期限的长期事项也能单独列表、记录进度与推进历程；v1.2.1 把进行中的跟踪任务直接放到今日首页；v1.2.2 放大默认窗口并扩展跟踪面板；v1.3.0 让完整跟踪清单回归有序的单列卡片，支持拖动调整优先级与四象限标记；v1.3.1 让任务卡空白区域也能按住拖动排序；v1.4.0 增加首页 TOP 数量设置，并强化整卡拖动的光标、提示与反馈；v1.4.1 为真实鼠标拖动增加物理按键轮询兜底并支持首页卡片拖动；v1.5.0 为完整跟踪页拖动加入卡片抬起、跟随、邻行让位与落位回弹动效；v1.5.1 把拖动动画提升到约 8 ms 一帧的高刷新节奏，并缓存静止任务卡降低每帧绘制开销；v1.6.0 在首页持续跟踪小窗口内直接提供 TOP 1–8 下拉选择，无需进入设置页。
+一款为 Windows 打造的原生日程提醒软件：记录每天的安排，在恰当的时间主动提醒你，让重要的事不被忙碌淹没。v1.1.0 新增 **悬浮球模式**，让日程助手安静地悬浮在桌面一角，需要时一点即回；v1.1.1–v1.1.3 持续打磨收放动画，直至逐像素原子合成与结尾交叉淡出；v1.2.0 新增 **持续跟踪任务**，没有固定期限的长期事项也能单独列表、记录进度与推进历程；v1.2.1 把进行中的跟踪任务直接放到今日首页；v1.2.2 放大默认窗口并扩展跟踪面板；v1.3.0 让完整跟踪清单回归有序的单列卡片，支持拖动调整优先级与四象限标记；v1.3.1 让任务卡空白区域也能按住拖动排序；v1.4.0 增加首页 TOP 数量设置，并强化整卡拖动的光标、提示与反馈；v1.4.1 为真实鼠标拖动增加物理按键轮询兜底并支持首页卡片拖动；v1.5.0 为完整跟踪页拖动加入卡片抬起、跟随、邻行让位与落位回弹动效；v1.5.1 把拖动动画提升到约 8 ms 一帧的高刷新节奏，并缓存静止任务卡降低每帧绘制开销；v1.6.0 在首页持续跟踪小窗口内直接提供 TOP 1–8 下拉选择，无需进入设置页；v1.7.0 新增首次启动的存储位置选择向导，默认使用 `%APPDATA%\WorkReminder`，同时允许用户自行选择其他文件夹并记住该位置。
 
 - **开箱即用**：单个 `WorkReminder.exe`，无需安装、无需联网、无需额外运行时，启动快、常驻内存小。
 - **好看也好用**：深松绿与暖珊瑚配色、自绘圆角界面、清晰的信息层级；常用操作一键直达。
@@ -10,7 +10,7 @@
 
 ## 快速开始
 
-1. 双击本目录下的 `WorkReminder.exe`。
+1. 双击本目录下的 `WorkReminder.exe`。首次启动会先显示数据存放位置向导：推荐直接使用默认的 `%APPDATA%\WorkReminder`，也可以点击「选择其他位置…」指定自己的文件夹。
 2. 点击左上角或右上角的 **新建日程**，填写标题、日期时间、提醒方式和分类，保存即可。
 3. 如果一件事没有明确时间、需要长期推进，可在新建弹窗的「日期与时间」处把任务类型切到 **持续跟踪**，或在侧边栏「持续跟踪」中点击「新建跟踪」。这类任务不设闹钟，而是用进度条和带时间的进展记录来跟进。
 4. 程序可以一直留在后台：点击窗口右上角关闭按钮时默认**最小化到系统托盘**，到点仍然会弹出提醒。
@@ -18,6 +18,16 @@
 6. 需要彻底退出时，右键点击任务栏通知区域（系统托盘）里的橙色铃铛图标，选择 **退出**。如果看不到图标，请点击任务栏的 `∧` 展开隐藏的图标。
 
 首次启动没有任何示例数据，你可以从第一件想记住的小事开始。也可以直接运行本目录的演示脚本（见[演示模式](#演示模式)）体验填充后的界面。
+
+### 首次启动：选择数据保存位置（v1.7.0 新增）
+
+![首次启动的数据存储位置选择](assets/previews/first-run-location.png)
+
+- **默认位置开箱即用**：向导会推荐使用当前 Windows 用户的应用数据目录 `%APPDATA%\WorkReminder`（通常为 `C:\Users\用户名\AppData\Roaming\WorkReminder`）。这里无需管理员权限，适合大多数用户；点击「使用默认位置」即可进入空白的今日页面开始使用。
+- **也可以自己选择**：点击「选择其他位置…」会打开系统文件夹选择器，可将数据放到其他磁盘、同步文件夹或便携目录。向导会检查所选文件夹能否创建和写入测试文件；若其中已有不是工作提醒数据的 `data.json`，会阻止继续以避免误覆盖。选择已有有效工作提醒数据的文件夹则会直接加载其中的数据。
+- **记住选择**：用户的选择保存在默认应用数据目录下的小型引导文件 `data-location.txt`。之后每次启动都会自动打开所选位置；自定义位置下仍保存 `data.json` 与 `data.bak.json` 等原文件。之后可在「设置 → 数据与备份」看到当前实际路径并打开数据文件夹。开机自启也会保留自定义位置参数。
+- **仅在首次使用询问**：如果默认目录已经存在 `data.json` 或 `data.bak.json`，升级启动会直接进入主界面，不打扰已有用户。首次启动直接关闭向导或按 `Esc` 会取消并退出，不会创建数据文件。使用 `--data-dir` 的演示、测试或便携档案视为已经明确指定位置，也不会再次弹向导。
+- **始终仅存本机**：选择任何文件夹都不会上传数据，也不会在所选文件夹之外复制日程内容；自定义位置仅用于本地读写。
 
 ## 功能一览
 
@@ -181,9 +191,10 @@
 ## 设计与技术说明
 
 - 使用 Windows 自带的 C# 编译器与 **.NET Framework 4.x WinForms** 开发，界面全部由 GDI+ 自绘，图标使用系统矢量图标字体；没有引入 Electron、浏览器内核或第三方运行库。
-- 生成物是一个原生 PE 可执行文件（v1.6.0 约 245 KB），首次启动无解压、无网络请求。常驻时主要消耗来自 .NET Framework 运行时，实际测试普通模式工作集约 35–50 MB，悬浮球模式约 55–60 MB（随数据量、动画帧与弹窗状态略有浮动）。
+- 生成物是一个原生 PE 可执行文件（v1.7.0 约 251 KB），首次启动无解压、无网络请求。常驻时主要消耗来自 .NET Framework 运行时，实际测试普通模式工作集约 35–50 MB，悬浮球模式约 55–60 MB（随数据量、动画帧与弹窗状态略有浮动）。
 - 核心逻辑与界面解耦：日期重复规则、提醒调度均为纯逻辑，可注入时钟进行确定性测试。
-- **持续任务数据模型**：`ScheduleItem.Ongoing` 区分定时日程与持续任务；持续任务使用 `TrackingProgress`（0–100）、`TrackingUpdatedAtTicks` 以及按时间追加的 `List<TrackingUpdate>` 进展日志。v1.3.0 新增 `TrackingOrder` 保存手动拖动顺序，`Urgent` 与已有 `Important` 组成四象限（`TrackingPriority` / `TrackingQuadrant` 统一管理名称、建议与配色）。加载、导入时会把进度钳制在 0–100、清理非法日志项、强制持续任务没有重复规则与提醒；旧数据缺少新字段时 `TrackingOrder=0`、`Urgent=false`，同一顺序值会按原“重要优先、最近更新优先”回退排序，因此升级不会打乱既有清单。`ScheduleEngine.OccursOn`、`GetNextOccurrence`、范围/逾期查询与 `ReminderScheduler.Poll` 都显式排除持续任务，从数据层保证它不会误进日历、不会被弹窗打扰；`PruneRecords` 在转为持续任务时清除旧的提醒完成/稍后记录。
+- **首次启动存储位置（v1.7.0）**：`DataStore.DefaultDataDirectory` 固定指向当前用户的 `%APPDATA%\WorkReminder`（测试可通过 `WORKREMINDER_APPDATA_ROOT` 隔离根目录）；`LocationPointerFile` 是其中的 `data-location.txt`，`ReadSavedDataLocation` / `SaveDataLocation` 负责稳定引导指针。`Program.Main` 在单实例互斥后先读取 `--data-dir`（显式位置直接采用并跳过向导），否则读取已保存位置；只有在没有显式参数、没有位置指针、且默认目录不存在 `data.json` / `data.bak.json` 时才显示 `FirstRunDialog`。`ValidateDataDirectory` 会创建目录、试写并删除探针文件，并利用 `IsWorkReminderDataFile` 识别既有数据、拒绝无关同名 JSON。选择后立即保存 `AppData` 初始文件并写入指针，再启动 `MainForm`；自定义位置时设置 `Program.CustomDataDirectory` 供 `StartupManager` 写入登录启动参数。一次选择之后所有读写、备份、日志继续通过既有 `DataStore.DataDirectory` 完成。
++- **持续任务数据模型**：`ScheduleItem.Ongoing` 区分定时日程与持续任务；持续任务使用 `TrackingProgress`（0–100）、`TrackingUpdatedAtTicks` 以及按时间追加的 `List<TrackingUpdate>` 进展日志。v1.3.0 新增 `TrackingOrder` 保存手动拖动顺序，`Urgent` 与已有 `Important` 组成四象限（`TrackingPriority` / `TrackingQuadrant` 统一管理名称、建议与配色）。加载、导入时会把进度钳制在 0–100、清理非法日志项、强制持续任务没有重复规则与提醒；旧数据缺少新字段时 `TrackingOrder=0`、`Urgent=false`，同一顺序值会按原“重要优先、最近更新优先”回退排序，因此升级不会打乱既有清单。`ScheduleEngine.OccursOn`、`GetNextOccurrence`、范围/逾期查询与 `ReminderScheduler.Poll` 都显式排除持续任务，从数据层保证它不会误进日历、不会被弹窗打扰；`PruneRecords` 在转为持续任务时清除旧的提醒完成/稍后记录。
 - **首页实时预览、TOP 设置与响应式双列（v1.2.1 新增，v1.2.2 放大，v1.3.0 同步手动顺序，v1.4.0 TOP 可配，v1.4.1 首页可拖）**：默认窗口由 1280×820 提升为 **1400×920**（按主屏工作区自适应，较小屏幕仍可平滑回落到 1180×760 的最小尺寸并正常缩放）。`TodayView` 把顶部 190 px 的区域拆成左右两部分：左侧为下一项定时日程（原 154 px 构图垂直居中），右侧为 306–440 px 自适应的持续跟踪面板。面板从同一份 `AppData` 中筛选 `Ongoing && TrackingProgress < 100` 的任务，按 `TrackingOrder` 手动顺序排列（全为旧数据默认值时回退到重要程度、最近更新时间）；宽度 ≥ 380 px 时容量为 **2 列 × 最多 4 行 = 8 项**，否则退回单列容量 4 项。实际绘制数量为 `min(容量, AppSettings.HomeTrackingTop, 进行中总数)`，默认 TOP 5；`SettingsView` 顶部 `UiSelect` 提供 TOP 1–8 选项；**v1.6.0 在 `TodayView` 的持续跟踪小窗标题旁也内嵌了一个 96×30 px 的 `UiSelect` 子控件**，位置跟随响应式卡片标题动态计算，选项文本为 `TOP 1 项` 至 `TOP 8 项`，复用现有自绘下拉层。`TodayView.SyncHomeTopSelector` 在初始化、刷新、导入后把控件对齐当前设置；`MainForm.SetHomeTrackingTop` 校验后写入设置，先同步 `SettingsView.RefreshSettings` 再 `RefreshDataViews`，使两处选择实时一致且首页立即变化。`DataStore.Normalize` 把旧数据缺失的 `0` 或越界值归一为默认 5。多出的任务仍完整保留在跟踪列表中，首页标题显示 `TOP N · 共 M 项进行中`。首页显示的卡片也支持拖动：按下后记录可见卡片的矩形列表，拖动超过 5 px 后按光标到卡片中心／包含关系求最近目标，绿色描边高亮目标卡，松开用 `TrackingReorder.MoveId` 对完整进行中 ID 序列移动并保存到同一 `TrackingOrder`；物理鼠标同样使用 35 ms 轮询兜底。每次 `RefreshDataViews` 统一重绘，因此设置变化、两端拖动、更新进展、编辑、完成或新增后首页与完整列表保持一致。
 - **有序清单、整卡拖动与四象限（v1.3.0 新增，v1.3.1 整卡可拖，v1.4.0 强化反馈，v1.4.1 物理鼠标兜底，v1.5.0 拿起／跟随／插入动画，v1.5.1 高刷优化）**：完整页 `TrackingView` 为单列整行卡片；进行中任务按 `TrackingOrder` 升序，每项持久化唯一顺序值。左侧六点手柄或卡片标题／进度／说明等非按钮区域按下后进入待拖状态并使用鼠标捕获；活动卡片悬停显示 `SizeAll` 光标并高亮手柄，垂直移动超过 5 px 后切换为 `SizeNS` 光标正式拖动。按指针所在行槽计算目标索引，拖动中在接近可视区上下边缘时自动滚动，松开后只重新编号进行中任务并原子保存。单击未移动不会触发排序，仍会打开任务编辑；象限标签、更新进展、编辑与删除按钮的点击不会误触拖动。**v1.4.1 不再因 `WM_CAPTURECHANGED` 取消待命或进行中的拖动，并增加真实输入轮询 `PollPhysicalPointer`**：当真实鼠标输入静默约 90 ms 后，若 `Control.MouseButtons` 显示左键确实按下，则读取 `Cursor.Position` 映射到控件坐标，超过阈值自动进入拖动并持续更新目标；若松开消息丢失，计时器观察到物理左键抬起后启动落位提交。正常到达的鼠标消息优先，窗口消息模拟不会改变 `Control.MouseButtons`，因此自动测试路径不受影响。**v1.5.0 动画状态机**：`_dragDrawX/_dragDrawY` 保存浮起卡片的连续坐标，`_dragGoalX/_dragGoalY` 是光标对应的目标位置；每 15 ms 以约 18 ms 时间常数让浮卡追随目标，产生短促而有重量的跟手惯性。`_rowOffsets[]` 保存每个活动行的像素偏移；同一计时器以指数缓动 `1-exp(-dt/50ms)` 将邻行移向 `DesiredRowOffset`（向下拖时夹在其间的行上移一行，向上拖时下移一行），提前腾出插槽。拖动行不再在常规列表绘制，而是最后以 `Graphics` 平移、最多 1.8° 旋转以及 `ScaleTransform(1+0.028*lift)` 单独绘制：`lift=1` 时放大到 102.8%、加大投影与描边，并以高亮底色脱离普通行。目标空位事先绘制浅绿圆角占位。松开时 `BeginDragSettle` 冻结目标、记录起点，`AdvanceDragSettle` 在 190 ms 内以 `1-(1-p)^3` 三次缓出将卡片坐标送到目标槽，同时 `lift` 衰减到 0，浮卡同步缩小回原尺寸、投影收拢、倾斜回正、邻行完成归位；`CompleteDragSettle` 才清除动画状态并调用持久化，最终静止帧与落位帧几何一致。全部由动画节拍器在现有 `Invalidate` 重绘循环内驱动。**v1.5.1 帧调度与缓存**：`BeginFineTimer` 调用 `winmm.timeBeginPeriod(1)` 并启动一个 8 ms 周期的 `System.Threading.Timer`；后台回调通过 `Interlocked` 只保留一个待处理投递，再用 `BeginInvoke` 合并到 UI 线程执行 `DragTimer_Tick`，避免多个计时回调堆叠或鼠标消息各自零散重绘。原生 `System.Windows.Forms.Timer` 在实测中仍约 15.6 ms 一次，因此拖动期间停用它，`EndFineTimer` 在落位或取消时释放 `Threading.Timer` 与系统计时精度。`BuildDragRowCache` 在拾起瞬间把除被拖卡以外的所有行以 `32bppPArgb` 透明位图预先绘制一次（含文字、进度条、圆角、阴影），动画帧中仅按连续坐标 `DrawImageUnscaled` 平移这些缓存；只有被拿起的卡片仍实时绘制以表现缩放、阴影、倾斜的连续变化。实测每帧绘制由约 10–12 ms 降至约 4–6 ms，动画计时平均间隔由约 15.8 ms 降至约 8 ms；缓存与高精度计时仅在拖动期间存在。顺序计算集中在纯逻辑类 `TrackingReorder`（`CrossedDragThreshold` / `TargetIndex` / `MoveId` / `AssignOrders` / `NextOrderForNew`），完整页与首页共用同一个 `TrackingOrder`。新任务与重新开启的已完成任务分配到当前最小顺序值之前（顶部），进度更新不会改变顺序。点击象限标签打开 `QuadrantDialog`，四个色块分别写入 `Important` / `Urgent` 两个布尔量并立即保存；已完成任务仍显示象限但不参与拖动。
 - **悬浮球渲染**：`FloatingOrbForm` 使用 `WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST` 创建不抢焦点、不占任务栏的逐像素透明窗口，通过 `UpdateLayeredWindow` 呈现 GDI+ 帧。每帧先以 2 倍超采样绘制，再用双三次插值缩放回 128×128，让 59 px 的小球、徽章数字和发光边缘保持细腻；动画目标帧率为 50 fps。球体移动时采用指数平滑趋近目标缩放，入场使用 `easeOutBack` 弹性曲线。
@@ -193,13 +204,13 @@
   - `src/Models.cs`：日程、持续任务及进展日志、发生记录、设置与目录文案；
   - `src/ScheduleEngine.cs`：日期计算、重复规则、查询、完成状态；
   - `src/ReminderScheduler.cs`：到点判定、补弹宽限期、稍后提醒、去重与静默；
-  - `src/DataStore.cs`：JSON 原子持久化、备份轮换、导入校验与损坏恢复；
+  - `src/DataStore.cs`：JSON 原子持久化、备份轮换、导入校验与损坏恢复，以及默认数据目录、首次位置指针和写入安全校验；
   - `src/Theme.cs`、`src/UiControls.cs`、`src/Native.cs`：主题、绘图工具、圆角控件、下拉与日期选择器、自绘 0–100 进度滑块；
   - `src/OrbMode.cs`：透明悬浮球窗口（渐变、光泽、铃声剪影、呼吸/脉冲、悬停/按压/拖动、待办角标）；
   - `src/OrbMorphOverlay.cs`：逐像素 Alpha 的形变层，每帧离屏渲染后通过 `UpdateLayeredWindow` 原子提交，负责收起与展开动画及交叉淡入；
   - `src/MainForm.cs`：无边框窗口、侧边栏、视图切换、托盘、提醒队列、悬浮球模式协调与业务逻辑；
   - `src/TodayView.cs`、`src/CalendarView.cs`、`src/AllEventsView.cs`、`src/TrackingView.cs`、`src/SettingsView.cs`：“今日 / 日历 / 全部日程 / 持续跟踪 / 设置”五个页面；`src/TrackingReorder.cs` 提供拖动阈值、目标行映射、顺序移动与任务编号归一化等纯逻辑；
-  - `src/EventDialog.cs`、`src/ProgressUpdateDialog.cs`、`src/ReminderPopup.cs`、`src/ConfirmDialog.cs`：新建编辑弹窗（含任务类型切换）、进展更新弹窗、置顶提醒卡片、确认框；
+  - `src/EventDialog.cs`、`src/ProgressUpdateDialog.cs`、`src/ReminderPopup.cs`、`src/ConfirmDialog.cs`、`src/FirstRunDialog.cs`：新建编辑弹窗（含任务类型切换）、进展更新弹窗、置顶提醒卡片、确认框、首次启动的数据位置选择向导；
   - `src/StartupManager.cs`、`src/Program.cs`、`src/AssemblyInfo.cs`：开机启动、单实例与程序入口。
 - 应用图标由 `tools/generate_icon.py` 用 Pillow 绘制生成，不依赖任何外部素材。
 
@@ -218,7 +229,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
 - 脚本会调用 `%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe`，先编译运行核心测试，再生成带图标与清单的 `WorkReminder.exe`。
-- 测试源码在 `tests/Program.cs`，当前共 **216 项断言**，覆盖：每日 / 工作日 / 每周 / 每月月末 / 每年闰日、跨年与跨午夜、提醒提前量、重复发生独立性、稍后提醒及重启恢复、完成 / 关闭后静默、错过提醒宽限期、多提醒排序、持续任务被日历/查询/提醒完全排除、过期提醒记录清理、持续任务进度与多行进展日志的 JSON 往返、手动优先级与紧急轴存储往返、首页 TOP 设置往返与默认值、拖动阈值、滚动状态下的目标行映射、上下移动与边界钳制、部分顺序清单的编号归一化、新任务置顶算术、四象限映射、旧数据缺省值、异常进度钳制、JSON 往返（含悬浮球位置）、备份轮换、导入拒绝非法文件、损坏自动恢复等。
+- 测试源码在 `tests/Program.cs`，当前共 **228 项断言**，覆盖：每日 / 工作日 / 每周 / 每月月末 / 每年闰日、跨年与跨午夜、提醒提前量、重复发生独立性、稍后提醒及重启恢复、完成 / 关闭后静默、错过提醒宽限期、多提醒排序、持续任务被日历/查询/提醒完全排除、过期提醒记录清理、持续任务进度与多行进展日志的 JSON 往返、手动优先级与紧急轴存储往返、首页 TOP 设置往返与默认值、拖动阈值、滚动状态下的目标行映射、上下移动与边界钳制、部分顺序清单的编号归一化、新任务置顶算术、四象限映射、旧数据缺省值、首次存储默认目录与自定义位置指针往返、无关 `data.json` 拒绝校验、异常进度钳制、JSON 往返（含悬浮球位置）、备份轮换、导入拒绝非法文件、损坏自动恢复等。
 - 修改界面或核心逻辑后，建议再运行演示模式人工检查。
 
 ## 版本管理（Git）
@@ -227,7 +238,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 - 便携版 Git for Windows（MinGit 2.56.1.2，已核对官方 SHA-256）安装在 `D:\softWare\Tool\git`，其 `cmd` 目录已加入当前用户的 `PATH`；新开一个终端即可直接运行 `git`。
 - 主分支为 `main`，提交身份配置为仓库本地设置，不依赖全局 Git 配置。
-- `v1.0.0` 是悬浮球功能之前的稳定基线；`feature/floating-orb` 分支完成 v1.1.0 的悬浮球、动效、测试和文档后合并回 `main`，并打上 `v1.1.0` 标签；随后在 `main` 上修复收放过渡的交接空档与窗口层级问题发布 `v1.1.1`，再将形变层重写为逐像素原子合成并补齐覆盖后隐藏小球的时序发布 `v1.1.2`，最后增加真实窗口已就绪后的结尾交叉淡出并发布 `v1.1.3`。`feature/ongoing-tracking` 分支完成 v1.2.0 的任务类型切换、持续跟踪列表、进展更新弹窗、测试与文档后合并回 `main` 并发布 `v1.2.0`。`feature/home-tracking-panel` 分支完成 v1.2.1 的今日首页实时跟踪面板、直接更新入口、空状态与响应式行布局后合并回 `main` 并发布 `v1.2.1`。`feature/enlarge-tracking-views` 分支完成 v1.2.2 的默认窗口放大、首页双列八任务面板、完整页双列十任务网格、响应式回落与扩展演示数据后合并回 `main` 并发布 `v1.2.2`。`feature/tracking-priority-order` 分支完成 v1.3.0 的单列有序任务清单、拖动排序及自动滚动、四象限标记弹窗、手动顺序持久化与首页同步后合并回 `main` 并发布 `v1.3.0`。`feature/tracking-card-drag` 分支完成 v1.3.1 的整卡空白区域拖动、可测排序逻辑抽取与 44 项新增测试后合并回 `main` 并发布 `v1.3.1`。`feature/home-tracking-top` 分支完成 v1.4.0 的首页持续跟踪 TOP 1–8 数量设置、默认 TOP 5、旧数据归一、拖动光标与手柄高亮反馈强化后合并回 `main` 并发布 `v1.4.0`。`fix/drag-real-input` 分支完成 v1.4.1 的真实鼠标按键轮询兜底、失去捕获不再取消拖动、今日首页任务卡直接拖动排序与绿色目标描边后合并回 `main` 并发布 `v1.4.1`。`feature/drag-motion` 分支完成 v1.5.0 的拖动抬起阴影、随光标浮起与轻微倾斜、邻行缓动让位、目标圆角占位提示和松开落位滑行动画后合并回 `main` 并发布 `v1.5.0`。`feature/smooth-drag-motion` 分支完成 v1.5.1 的 8 ms 合帧动画节拍器、拖动期间高精度计时、静止任务行位图缓存与重绘收敛后合并回 `main` 并发布 `v1.5.1`。`feature/inline-top-selector` 分支完成 v1.6.0 的首页小窗内联 TOP 1–8 下拉选择、设置页双向同步与直接刷新后合并回 `main` 并发布 `v1.6.0`。
+- `v1.0.0` 是悬浮球功能之前的稳定基线；`feature/floating-orb` 分支完成 v1.1.0 的悬浮球、动效、测试和文档后合并回 `main`，并打上 `v1.1.0` 标签；随后在 `main` 上修复收放过渡的交接空档与窗口层级问题发布 `v1.1.1`，再将形变层重写为逐像素原子合成并补齐覆盖后隐藏小球的时序发布 `v1.1.2`，最后增加真实窗口已就绪后的结尾交叉淡出并发布 `v1.1.3`。`feature/ongoing-tracking` 分支完成 v1.2.0 的任务类型切换、持续跟踪列表、进展更新弹窗、测试与文档后合并回 `main` 并发布 `v1.2.0`。`feature/home-tracking-panel` 分支完成 v1.2.1 的今日首页实时跟踪面板、直接更新入口、空状态与响应式行布局后合并回 `main` 并发布 `v1.2.1`。`feature/enlarge-tracking-views` 分支完成 v1.2.2 的默认窗口放大、首页双列八任务面板、完整页双列十任务网格、响应式回落与扩展演示数据后合并回 `main` 并发布 `v1.2.2`。`feature/tracking-priority-order` 分支完成 v1.3.0 的单列有序任务清单、拖动排序及自动滚动、四象限标记弹窗、手动顺序持久化与首页同步后合并回 `main` 并发布 `v1.3.0`。`feature/tracking-card-drag` 分支完成 v1.3.1 的整卡空白区域拖动、可测排序逻辑抽取与 44 项新增测试后合并回 `main` 并发布 `v1.3.1`。`feature/home-tracking-top` 分支完成 v1.4.0 的首页持续跟踪 TOP 1–8 数量设置、默认 TOP 5、旧数据归一、拖动光标与手柄高亮反馈强化后合并回 `main` 并发布 `v1.4.0`。`fix/drag-real-input` 分支完成 v1.4.1 的真实鼠标按键轮询兜底、失去捕获不再取消拖动、今日首页任务卡直接拖动排序与绿色目标描边后合并回 `main` 并发布 `v1.4.1`。`feature/drag-motion` 分支完成 v1.5.0 的拖动抬起阴影、随光标浮起与轻微倾斜、邻行缓动让位、目标圆角占位提示和松开落位滑行动画后合并回 `main` 并发布 `v1.5.0`。`feature/smooth-drag-motion` 分支完成 v1.5.1 的 8 ms 合帧动画节拍器、拖动期间高精度计时、静止任务行位图缓存与重绘收敛后合并回 `main` 并发布 `v1.5.1`。`feature/inline-top-selector` 分支完成 v1.6.0 的首页小窗内联 TOP 1–8 下拉选择、设置页双向同步与直接刷新后合并回 `main` 并发布 `v1.6.0`。`feature/first-run-storage-location` 分支完成 v1.7.0 的首次启动存储位置向导、默认 `%APPDATA%\WorkReminder` 推荐、自选文件夹安全校验、引导指针记忆与已有用户免打扰逻辑后合并回 `main` 并发布 `v1.7.0`。
 - 构建产物 `WorkReminder.exe`、`tests/bin/`、本地演示档案 `demo-profile/`、日志与临时文件通过 `.gitignore` 排除；克隆或检出源码后运行 `build.ps1` 即可重新生成可执行文件。
 
 ```powershell
