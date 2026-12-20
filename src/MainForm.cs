@@ -913,10 +913,10 @@ namespace WorkReminder
                         new Point(orbLocation.X + FloatingOrbForm.CanvasSize / 2, orbLocation.Y + FloatingOrbForm.CanvasSize / 2),
                         FloatingOrbForm.RestDiameter, false, OnCollapseAnimationFinished);
                     _orbMorph = morph;
+                    // OnShown presents the fully opaque first layered frame synchronously. The real
+                    // window is still visible underneath until Show() returns, so hiding it next
+                    // can never expose an empty desktop frame.
                     morph.Show();
-                    // Force the fully opaque first frame onto the screen while the real window is
-                    // still underneath, so hiding it can never expose an empty desktop frame.
-                    morph.Refresh();
                 }
                 catch
                 {
@@ -983,10 +983,16 @@ namespace WorkReminder
             {
                 OrbMorphOverlay morph = new OrbMorphOverlay(_orbSnapshot, _mainBoundsBeforeOrb, orbCenter,
                     FloatingOrbForm.RestDiameter, true, FinishOrbRestore);
+                morph.Covered += delegate
+                {
+                    // The opaque snapshot is now larger than the ball and centred on it. Hide the
+                    // real orb underneath at this exact moment so it cannot reappear as a second
+                    // trailing ball once the bubble starts travelling toward the main window.
+                    if (_orb != null && !_orb.IsDisposed) { try { _orb.Hide(); } catch { } }
+                };
                 _orbMorph = morph;
                 morph.Show();
                 morph.BringToFront();
-                morph.Refresh();
             }
             catch
             {
