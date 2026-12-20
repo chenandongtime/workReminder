@@ -29,6 +29,16 @@ namespace WorkReminder
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         internal static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
+        [DllImport("winmm.dll", EntryPoint = "timeBeginPeriod")]
+        private static extern uint TimeBeginPeriod(uint milliseconds);
+
+        [DllImport("winmm.dll", EntryPoint = "timeEndPeriod")]
+        private static extern uint TimeEndPeriod(uint milliseconds);
+
+        /// <summary>Request 1 ms system timer resolution only while a drag animation is active.</summary>
+        internal static void BeginFineTimer() { try { TimeBeginPeriod(1); } catch { } }
+        internal static void EndFineTimer() { try { TimeEndPeriod(1); } catch { } }
+
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
