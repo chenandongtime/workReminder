@@ -785,45 +785,13 @@ namespace WorkReminder
 
         private int NextTrackingOrderForNew()
         {
-            int min = int.MaxValue;
-            for (int i = 0; i < _data.Items.Count; i++)
-            {
-                ScheduleItem it = _data.Items[i];
-                if (!it.Ongoing || it.TrackingProgress >= 100) continue;
-                if (it.TrackingOrder < min) min = it.TrackingOrder;
-            }
-            if (min == int.MaxValue) return 0;
-            if (min == int.MinValue) return int.MinValue;
-            return min - 1;
+            return TrackingReorder.NextOrderForNew(_data);
         }
 
         /// <summary>Persist the manual priority order produced by dragging a tracking row.</summary>
         public void ReorderTrackingTasks(List<string> orderedIds)
         {
-            if (orderedIds == null || orderedIds.Count == 0) return;
-            Dictionary<string, int> desired = new Dictionary<string, int>();
-            for (int i = 0; i < orderedIds.Count; i++)
-            {
-                string id = orderedIds[i];
-                if (!string.IsNullOrEmpty(id) && !desired.ContainsKey(id)) desired[id] = desired.Count;
-            }
-            if (desired.Count == 0) return;
-            bool changed = false;
-            int extra = 0;
-            for (int i = 0; i < _data.Items.Count; i++)
-            {
-                ScheduleItem it = _data.Items[i];
-                if (!it.Ongoing || it.TrackingProgress >= 100) continue;
-                int wanted;
-                if (desired.TryGetValue(it.Id, out wanted)) { }
-                else wanted = desired.Count + extra++;
-                if (it.TrackingOrder != wanted)
-                {
-                    it.TrackingOrder = wanted;
-                    changed = true;
-                }
-            }
-            if (!changed) return;
+            if (!TrackingReorder.AssignOrders(_data, orderedIds)) return;
             SaveData();
             RefreshDataViews();
         }

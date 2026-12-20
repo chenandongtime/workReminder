@@ -28,6 +28,7 @@ if (-not $SkipTests) {
         (Join-Path $src 'Models.cs'),
         (Join-Path $src 'Theme.cs'),
         (Join-Path $src 'TrackingPriority.cs'),
+        (Join-Path $src 'TrackingReorder.cs'),
         (Join-Path $src 'ScheduleEngine.cs'),
         (Join-Path $src 'DataStore.cs'),
         (Join-Path $src 'ReminderScheduler.cs')
