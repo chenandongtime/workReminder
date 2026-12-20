@@ -375,6 +375,8 @@ namespace WorkReminder
                     item.TrackingProgress = 0;
                     item.TrackingUpdatedAtTicks = now.Ticks;
                     item.TrackingUpdates = new List<TrackingUpdate>();
+                    item.Urgent = false;
+                    item.TrackingOrder = 0;
                 }
                 else
                 {
@@ -387,6 +389,8 @@ namespace WorkReminder
                 item.Ongoing = false;
                 item.Repeat = repeat;
                 item.ReminderMinutes = reminder;
+                item.Urgent = false;
+                item.TrackingOrder = 0;
                 if (_wasOngoing)
                 {
                     item.TrackingProgress = 0;

@@ -245,7 +245,9 @@ namespace WorkReminder
             }
             active.Sort(delegate(ScheduleItem a, ScheduleItem b)
             {
-                int c = b.Important.CompareTo(a.Important);
+                int c = a.TrackingOrder.CompareTo(b.TrackingOrder);
+                if (c != 0) return c;
+                c = b.Important.CompareTo(a.Important);
                 if (c != 0) return c;
                 c = b.TrackingUpdatedAtTicks.CompareTo(a.TrackingUpdatedAtTicks);
                 if (c != 0) return c;

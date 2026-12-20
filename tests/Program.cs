@@ -484,6 +484,9 @@ namespace WorkReminder.Tests
                 DataStore.Configure(root);
                 ongoing.TrackingProgress = 40;
                 ongoing.TrackingUpdatedAtTicks = D(2026, 12, 20, 16, 30).Ticks;
+                ongoing.Important = true;
+                ongoing.Urgent = true;
+                ongoing.TrackingOrder = 7;
                 TrackingUpdate u1 = new TrackingUpdate();
                 u1.Progress = 20; u1.Note = "完成资料收集"; u1.UpdatedAtTicks = D(2026, 12, 20, 10, 0).Ticks;
                 TrackingUpdate u2 = new TrackingUpdate();
@@ -499,6 +502,9 @@ namespace WorkReminder.Tests
                 ScheduleItem got = loaded.Items[0];
                 Check(got.Ongoing, "ongoing flag roundtrip");
                 Equal(got.TrackingProgress, 40, "tracking progress roundtrip");
+                Equal(got.Urgent, true, "urgency quadrant axis roundtrip");
+                Equal(got.TrackingOrder, 7, "manual tracking priority order roundtrip");
+                Equal((int)TrackingPriority.Of(got), (int)TrackingQuadrant.Q1, "important plus urgent maps to quadrant one");
                 Equal(got.TrackingUpdatedAtTicks, ongoing.TrackingUpdatedAtTicks, "tracking updated timestamp roundtrip");
                 Equal(got.TrackingUpdates.Count, 2, "tracking journal count roundtrip");
                 Equal(got.TrackingUpdates[0].Note, "完成资料收集", "first progress note roundtrip");
@@ -512,6 +518,7 @@ namespace WorkReminder.Tests
                 AppData oddLoaded = DataStore.Import(odd);
                 Check(oddLoaded.Items[0].TrackingProgress == 100 && oddLoaded.Items[0].TrackingUpdates[0].Progress == 0, "invalid tracking progress clamped");
                 Check(oddLoaded.Items[0].Repeat == RepeatKind.None && oddLoaded.Items[0].ReminderMinutes == -1, "imported ongoing task forced non-alerting");
+                Check(!oddLoaded.Items[0].Urgent && oddLoaded.Items[0].TrackingOrder == 0, "legacy ongoing task defaults to urgent false and fallback order");
             }
             finally
             {

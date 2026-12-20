@@ -154,6 +154,8 @@ namespace WorkReminder
                     item.TrackingProgress = 0;
                     item.TrackingUpdatedAtTicks = 0;
                     item.TrackingUpdates.Clear();
+                    item.Urgent = false;
+                    item.TrackingOrder = 0;
                 }
                 if (!Enum.IsDefined(typeof(RepeatKind), item.Repeat)) item.Repeat = RepeatKind.None;
                 if (Array.IndexOf(Catalog.ReminderValues, item.ReminderMinutes) < 0) item.ReminderMinutes = -1;

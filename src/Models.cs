@@ -49,6 +49,10 @@ namespace WorkReminder
         public long TrackingUpdatedAtTicks { get; set; }
         /// <summary>Chronological journal of progress notes, oldest first.</summary>
         public List<TrackingUpdate> TrackingUpdates { get; set; }
+        /// <summary>Urgency axis for an ongoing task's quadrant (importance is Important).</summary>
+        public bool Urgent { get; set; }
+        /// <summary>Manual priority position among active ongoing tasks, persisted across drag reorder.</summary>
+        public int TrackingOrder { get; set; }
 
         [ScriptIgnore]
         public DateTime Start
@@ -70,6 +74,8 @@ namespace WorkReminder
             TrackingProgress = 0;
             TrackingUpdatedAtTicks = 0;
             TrackingUpdates = new List<TrackingUpdate>();
+            Urgent = false;
+            TrackingOrder = 0;
             CreatedAtTicks = DateTime.Now.Ticks;
             UpdatedAtTicks = CreatedAtTicks;
         }
