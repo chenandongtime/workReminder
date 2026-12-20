@@ -220,17 +220,25 @@ namespace WorkReminder
                 DrawEmpty(g, view, total, activeCount, doneCount);
                 return;
             }
-            int totalH = rows.Count * RowH + (rows.Count - 1) * RowGap;
+            // Two-column board: twice the cards fit at once, while every card keeps its
+            // progress bar, latest note and all three actions. Rows fill left to right.
+            int cols = 2;
+            int colGap = 14;
+            int colW = (view.Width - colGap * (cols - 1)) / cols;
+            int gridRows = (rows.Count + cols - 1) / cols;
+            int totalH = gridRows * RowH + (gridRows - 1) * RowGap;
             _maxScroll = Math.Max(0, totalH - view.Height);
             ClampScroll();
             GraphicsState state = g.Save();
             g.SetClip(view);
             for (int i = 0; i < rows.Count; i++)
             {
-                int y = view.Y + i * (RowH + RowGap) - _scroll;
+                int gridRow = i / cols;
+                int col = i % cols;
+                int y = view.Y + gridRow * (RowH + RowGap) - _scroll;
                 if (y + RowH < view.Top - 2) continue;
                 if (y > view.Bottom + 2) break;
-                DrawRow(g, view, rows[i], y, contentW, now, today);
+                DrawRow(g, view, rows[i], view.X + col * (colW + colGap), y, colW, now, today);
             }
             g.Restore(state);
             if (_maxScroll > 0)
@@ -273,12 +281,12 @@ namespace WorkReminder
             Ui.Text(g, desc, Theme.Ui(8.9f), Theme.TextMuted, new RectangleF(cx - 280, cy + 91, 560, 24), StringAlignment.Center, StringAlignment.Center, true);
         }
 
-        private void DrawRow(Graphics g, Rectangle view, ScheduleItem item, int y, int contentW, DateTime now, DateTime today)
+        private void DrawRow(Graphics g, Rectangle view, ScheduleItem item, int x, int y, int rowW, DateTime now, DateTime today)
         {
             bool done = item.TrackingProgress >= 100;
             int progress = Math.Max(0, Math.Min(100, item.TrackingProgress));
             Theme.CatColor cc = Theme.Cat(item.Category);
-            Rectangle row = new Rectangle(view.X, y, view.Width, RowH);
+            Rectangle row = new Rectangle(x, y, rowW, RowH);
             string rid = item.Id;
             bool hover = _hoverId == "row:" + rid;
             Color bg = done ? Theme.Hex("#FAFCFA") : Theme.Card;

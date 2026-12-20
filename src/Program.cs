@@ -7,7 +7,7 @@ namespace WorkReminder
 {
     internal static class Program
     {
-        public const string Version = "1.2.1";
+        public const string Version = "1.2.2";
         public static string CustomDataDirectory;
         public static readonly uint ShowMainMessage = Native.RegisterWindowMessage("WorkReminder.ShowMainWindow");
 

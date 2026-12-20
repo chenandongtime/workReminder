@@ -71,7 +71,12 @@ namespace WorkReminder
             Text = "工作提醒";
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(1280, 820);
+            // A roomier default lets the Today dashboard show more ongoing work at a glance.
+            // On smaller displays fall back smoothly toward the original usable minimum.
+            Rectangle workArea = Screen.PrimaryScreen.WorkingArea;
+            int startW = Math.Min(1400, Math.Max(1180, workArea.Width - 80));
+            int startH = Math.Min(920, Math.Max(760, workArea.Height - 80));
+            ClientSize = new Size(startW, startH);
             MinimumSize = new Size(1180, 760);
             BackColor = Theme.Bg;
             DoubleBuffered = true;
