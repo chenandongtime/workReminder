@@ -170,15 +170,18 @@ namespace WorkReminder
             }
             DrawHeader(g, now, today, todayOccs.Count, completedToday, prevOverdue.Count, contentW);
             OccurrenceView next = ScheduleEngine.GetNextUpcoming(data, now);
-            int top = 268;
-            int rightW = 306;
+            int topHeight = 190;
+            int top = 90 + topHeight + 18;
+            // Wider windows give the tracking board more room; narrower windows keep the
+            // timeline usable by scaling the right column down toward its original width.
+            int rightW = Math.Max(306, Math.Min(440, contentW * 42 / 100));
             int gap = 22;
             int leftW = contentW - rightW - gap;
             // The top band shares its right column with the statistics below: the next timed
             // appointment on the left, and a live preview of ongoing tasks on the right.
-            Rectangle hero = new Rectangle(pad, 90, leftW, 154);
+            Rectangle hero = new Rectangle(pad, 90, leftW, topHeight);
             DrawHero(g, hero, now, today, next, todayOccs.Count, completedToday, prevOverdue.Count, data.Items.Count);
-            Rectangle homeTracking = new Rectangle(pad + leftW + gap, 90, rightW, 154);
+            Rectangle homeTracking = new Rectangle(pad + leftW + gap, 90, rightW, topHeight);
             DrawHomeTracking(g, homeTracking, data);
             Rectangle left = new Rectangle(pad, top, leftW, Height - top - 24);
             Rectangle right = new Rectangle(pad + leftW + gap, top, rightW, Height - top - 24);
@@ -266,10 +269,11 @@ namespace WorkReminder
 
             if (active.Count == 0)
             {
-                Ui.Text(g, "当前没有进行中的跟踪任务", Theme.Ui(9.3f, true), Theme.TextSoft, new RectangleF(card.X + 24, card.Y + 53, card.Width - 48, 23), StringAlignment.Near, StringAlignment.Center, false);
+                int emptyY = card.Y + 46 + Math.Max(0, (card.Height - 56 - 82) / 2);
+                Ui.Text(g, "当前没有进行中的跟踪任务", Theme.Ui(9.3f, true), Theme.TextSoft, new RectangleF(card.X + 24, emptyY, card.Width - 48, 23), StringAlignment.Near, StringAlignment.Center, false);
                 string emptyDesc = completed > 0 ? "已完成的 " + completed + " 项可在完整列表中回顾" : "长期推进的事，也可以不设日期慢慢完成";
-                Ui.Text(g, emptyDesc, Theme.Ui(8.2f), Theme.TextMuted, new RectangleF(card.X + 24, card.Y + 75, card.Width - 48, 22), StringAlignment.Near, StringAlignment.Center, true);
-                Rectangle nb = new Rectangle(card.X + 24, card.Y + 105, 104, 30);
+                Ui.Text(g, emptyDesc, Theme.Ui(8.2f), Theme.TextMuted, new RectangleF(card.X + 24, emptyY + 22, card.Width - 48, 22), StringAlignment.Near, StringAlignment.Center, true);
+                Rectangle nb = new Rectangle(card.X + 24, emptyY + 52, 104, 30);
                 bool hoverNew = _hoverId == "home-track-new";
                 Ui.FillRounded(g, nb, 10f, hoverNew ? Theme.Green : Theme.GreenSoft);
                 Ui.Icon(g, Theme.IcoAdd, 8.2f, hoverNew ? Color.White : Theme.GreenDark, nb.X + 12, nb.Y + 6, 18, 18);
@@ -278,30 +282,40 @@ namespace WorkReminder
                 return;
             }
 
-            int shown = Math.Min(3, active.Count);
-            int totalH = shown * 33 - 2;
-            int startY = card.Y + 46 + Math.Max(0, (98 - totalH) / 2);
+            // The enlarged panel uses two compact columns. On the default 1400x920 window it
+            // shows eight active tasks at once, with full titles still available as tooltips.
+            int cols = card.Width >= 380 ? 2 : 1;
+            int shown = Math.Min(cols == 2 ? 8 : 4, active.Count);
+            float gapX = 10f;
+            float tileW = (card.Width - 32f - gapX * (cols - 1)) / cols;
+            int tileH = 30;
+            int rowStep = 34;
+            int rowCount = (shown + cols - 1) / cols;
+            int totalH = rowCount * rowStep - 4;
+            int startY = card.Y + 46 + Math.Max(0, (card.Height - 56 - totalH) / 2);
             for (int i = 0; i < shown; i++)
             {
                 ScheduleItem item = active[i];
                 Theme.CatColor cc = Theme.Cat(item.Category);
                 int progress = Math.Max(0, Math.Min(100, item.TrackingProgress));
-                Rectangle row = new Rectangle(card.X + 16, startY + i * 33, card.Width - 32, 31);
+                int col = i % cols;
+                int rowIndex = i / cols;
+                RectangleF row = new RectangleF(card.X + 16 + col * (tileW + gapX), startY + rowIndex * rowStep, tileW, tileH);
                 string id = "home-track:" + item.Id;
                 bool hover = _hoverId == id;
                 if (hover) Ui.FillRounded(g, row, 9f, Theme.Hex("#F3F8F5"));
-                Ui.FillRounded(g, new RectangleF(row.X + 7f, row.Y + 6f, 3.2f, 19f), 1.6f, cc.Main);
-                int tx = row.X + 16;
+                Ui.FillRounded(g, new RectangleF(row.X + 7f, row.Y + 6f, 3.2f, 18f), 1.6f, cc.Main);
+                float tx = row.X + 16f;
                 if (item.Important)
                 {
-                    Ui.Icon(g, Theme.IcoStar, 7.5f, Theme.Hex("#E4A237"), tx - 1, row.Y - 1, 18, 19);
+                    Ui.Icon(g, Theme.IcoStar, 7.25f, Theme.Hex("#E4A237"), tx - 1, row.Y - 1, 17, 19);
                     tx += 17;
                 }
-                Ui.Text(g, item.Title, Theme.Ui(8.85f, true), hover ? cc.Dark : Theme.Text, new RectangleF(tx, row.Y - 1, row.Right - 53 - tx, 20), StringAlignment.Near, StringAlignment.Center, true);
-                Ui.Text(g, progress + "%", Theme.Num(9.4f, true), progress > 0 ? cc.Dark : Theme.TextMuted, new RectangleF(row.Right - 51, row.Y - 2, 39, 21), StringAlignment.Far, StringAlignment.Center, false);
+                Ui.Text(g, item.Title, Theme.Ui(8.6f, true), hover ? cc.Dark : Theme.Text, new RectangleF(tx, row.Y - 1, row.Right - 45 - tx, 20), StringAlignment.Near, StringAlignment.Center, true);
+                Ui.Text(g, progress + "%", Theme.Num(9f, true), progress > 0 ? cc.Dark : Theme.TextMuted, new RectangleF(row.Right - 44, row.Y - 2, 35, 21), StringAlignment.Far, StringAlignment.Center, false);
                 float barX = row.X + 16f;
                 float barY = row.Y + 21f;
-                float barW = row.Width - 31f;
+                float barW = row.Width - 28f;
                 float barH = 4.5f;
                 Ui.FillRounded(g, new RectangleF(barX, barY, barW, barH), barH / 2f, Theme.Hex("#E7EFEA"));
                 if (progress > 0)
@@ -310,7 +324,7 @@ namespace WorkReminder
                     if (fillW > barW) fillW = barW;
                     Ui.FillGradient(g, new RectangleF(barX, barY, fillW, barH), barH / 2f, Theme.Mix(cc.Main, Color.White, 0.18f), cc.Main, 0f);
                 }
-                AddHit(row, id, "点击更新「" + item.Title + "」的进展", delegate { _host.OpenProgressUpdate(item); });
+                AddHit(Rectangle.Round(row), id, "点击更新「" + item.Title + "」的进展", delegate { _host.OpenProgressUpdate(item); });
             }
         }
 
@@ -318,6 +332,11 @@ namespace WorkReminder
         {
             RectangleF rf = new RectangleF(r.X, r.Y, r.Width, r.Height);
             Ui.Shadow(g, rf, 22f, 24, 10f, 4.5f);
+            // The card is taller now so it can sit beside the larger tracking panel. Keep the
+            // original 154 px content composition vertically centred inside the full backdrop.
+            int oy = Math.Max(0, (r.Height - 154) / 2);
+            r.Y += oy;
+            r.Height -= oy * 2;
             using (GraphicsPath clip = Ui.Rounded(rf, 22f))
             {
                 g.SetClip(clip, CombineMode.Replace);
@@ -652,7 +671,8 @@ namespace WorkReminder
             Ui.FillRounded(g, card, 20f, Theme.Card);
             Ui.DrawRounded(g, new RectangleF(card.X + 0.5f, card.Y + 0.5f, card.Width - 1f, card.Height - 1f), 20f, Theme.CardBorder, 1f);
             Ui.Text(g, "今日进度", Theme.Ui(12.5f, true), Theme.Text, new RectangleF(card.X + 24, card.Y + 18, 180, 28), StringAlignment.Near, StringAlignment.Center, false);
-            float cx = card.X + 84;
+            int shift = Math.Max(0, (card.Width - 306) / 2);
+            float cx = card.X + 84 + shift;
             float cy = card.Y + 124;
             float radius = 43f;
             using (Pen bgPen = new Pen(Theme.Hex("#E9F1EC"), 9f))
@@ -683,7 +703,7 @@ namespace WorkReminder
             Ui.Text(g, ptext, pfont, Theme.Text, new RectangleF(cx - 42, cy - 18, 84, 26), StringAlignment.Center, StringAlignment.Center, false);
             Ui.Text(g, "完成率", Theme.Ui(7.4f), Theme.TextMuted, new RectangleF(cx - 42, cy + 7, 84, 18), StringAlignment.Center, StringAlignment.Center, false);
 
-            int sx = card.X + 158;
+            int sx = card.X + 158 + shift;
             DrawStat(g, sx, card.Y + 78, Theme.Hex("#2B9C8B"), "已完成", completed);
             DrawStat(g, sx, card.Y + 113, Theme.Amber, "待完成", Math.Max(0, total - completed));
             DrawStat(g, sx, card.Y + 148, Theme.Coral, "已逾期", overdue);
@@ -714,7 +734,7 @@ namespace WorkReminder
                 return;
             }
             Ui.Text(g, "共 " + upcoming.Count + " 项", Theme.Ui(8.4f), Theme.TextMuted, new RectangleF(card.Right - 118, card.Y + 19, 94, 26), StringAlignment.Far, StringAlignment.Center, false);
-            int maxRows = Math.Min(3, Math.Max(1, (card.Height - 84) / 50));
+            int maxRows = Math.Min(4, Math.Max(1, (card.Height - 84) / 50));
             int shown = Math.Min(maxRows, upcoming.Count);
             for (int i = 0; i < shown; i++)
             {
