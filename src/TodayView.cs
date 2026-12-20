@@ -14,6 +14,15 @@ namespace WorkReminder
         private readonly List<HitRegion> _hits = new List<HitRegion>();
         private string _hoverId;
         private HitRegion _pressedRegion;
+        private readonly Timer _homeDragTimer;
+        private string _homeDragId;
+        private Point _homeDragStart;
+        private Point _homeDragLastPoint;
+        private bool _homeDragging;
+        private bool _homePhysicalHold;
+        private int _homeDragTarget = -1;
+        private List<string> _homeDragIds;
+        private List<Rectangle> _homeDragTiles = new List<Rectangle>();
         private int _scroll;
         private int _maxScroll;
         private Rectangle _viewport;
@@ -49,6 +58,9 @@ namespace WorkReminder
             _tip.ReshowDelay = 180;
             _tip.AutoPopDelay = 4000;
             _tip.ShowAlways = false;
+            _homeDragTimer = new Timer();
+            _homeDragTimer.Interval = 35;
+            _homeDragTimer.Tick += HomeDragTimer_Tick;
         }
 
         private void ClearHits() { _hits.Clear(); }
@@ -88,12 +100,32 @@ namespace WorkReminder
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            if (_homeDragId != null)
+            {
+                if (!_homeDragging)
+                {
+                    if (Math.Max(Math.Abs(e.X - _homeDragStart.X), Math.Abs(e.Y - _homeDragStart.Y)) < 5) return;
+                    _homeDragging = true;
+                    _hoverId = null;
+                    Cursor = Cursors.SizeNS;
+                    _tip.SetToolTip(this, "");
+                    UpdateHomeDragTarget(e.Location);
+                    Invalidate();
+                    return;
+                }
+                _homeDragLastPoint = e.Location;
+                UpdateHomeDragTarget(e.Location);
+                Invalidate();
+                return;
+            }
             HitRegion h = HitAt(e.Location);
             string id = h != null ? h.Id : null;
             if (id != _hoverId)
             {
                 _hoverId = id;
-                Cursor = h != null ? Cursors.Hand : Cursors.Default;
+                if (h == null) Cursor = Cursors.Default;
+                else if (id.StartsWith("home-track:")) Cursor = Cursors.SizeAll;
+                else Cursor = Cursors.Hand;
                 _tip.SetToolTip(this, h != null ? (h.Tip ?? "") : "");
                 Invalidate();
             }
@@ -114,12 +146,54 @@ namespace WorkReminder
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            if (e.Button == MouseButtons.Left) _pressedRegion = HitAt(e.Location);
+            if (e.Button != MouseButtons.Left || _homeDragId != null) return;
+            HitRegion h = HitAt(e.Location);
+            if (h != null && h.Id.StartsWith("home-track:"))
+            {
+                _homeDragId = h.Id.Substring("home-track:".Length);
+                _homeDragStart = e.Location;
+                _homeDragLastPoint = e.Location;
+                _homeDragging = false;
+                _homePhysicalHold = false;
+                _homeDragTarget = -1;
+                _homeDragIds = new List<string>();
+                List<ScheduleItem> homeActive = GetActiveOrderedForHome(_host.Data);
+                for (int i = 0; i < homeActive.Count; i++) _homeDragIds.Add(homeActive[i].Id);
+                Cursor = Cursors.SizeAll;
+                try { Capture = true; } catch { }
+                _homeDragTimer.Start();
+                _tip.SetToolTip(this, "");
+            }
+            _pressedRegion = h;
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            if (e.Button != MouseButtons.Left) return;
+            if (_homeDragId != null)
+            {
+                string id = _homeDragId;
+                bool moved = _homeDragging;
+                int target = _homeDragTarget;
+                _homeDragId = null;
+                _homeDragging = false;
+                _homeDragTimer.Stop();
+                _homePhysicalHold = false;
+                try { Capture = false; } catch { }
+                Cursor = Cursors.Default;
+                _hoverId = null;
+                HitRegion homePressed = _pressedRegion;
+                _pressedRegion = null;
+                if (moved) CommitHomeDrag(id, target);
+                else
+                {
+                    HitRegion homeReleased = HitAt(e.Location);
+                    if (homePressed != null && homeReleased != null && homeReleased.Id == homePressed.Id && homePressed.Click != null) homePressed.Click();
+                    Invalidate();
+                }
+                return;
+            }
             HitRegion pressed = _pressedRegion;
             _pressedRegion = null;
             if (e.Button != MouseButtons.Left || pressed == null || pressed.Click == null) return;
@@ -139,6 +213,106 @@ namespace WorkReminder
                 _scroll = next;
                 Invalidate();
             }
+        }
+
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            base.OnMouseCaptureChanged(e);
+            // Do not abort an armed card drag if capture is revoked. Real mouse input is
+            // followed by the polling fallback below, and synthetic messages still arrive.
+        }
+
+        private List<ScheduleItem> GetActiveOrderedForHome(AppData data)
+        {
+            List<ScheduleItem> active = new List<ScheduleItem>();
+            for (int i = 0; i < data.Items.Count; i++)
+            {
+                ScheduleItem item = data.Items[i];
+                if (item.Ongoing && item.TrackingProgress < 100) active.Add(item);
+            }
+            active.Sort(delegate(ScheduleItem a, ScheduleItem b)
+            {
+                int c = a.TrackingOrder.CompareTo(b.TrackingOrder);
+                if (c != 0) return c;
+                c = b.Important.CompareTo(a.Important);
+                if (c != 0) return c;
+                c = b.TrackingUpdatedAtTicks.CompareTo(a.TrackingUpdatedAtTicks);
+                if (c != 0) return c;
+                return string.Compare(a.Title, b.Title, StringComparison.CurrentCulture);
+            });
+            return active;
+        }
+
+        private void UpdateHomeDragTarget(Point p)
+        {
+            if (_homeDragTiles == null || _homeDragTiles.Count == 0) { _homeDragTarget = -1; return; }
+            int best = 0;
+            long bestDistance = long.MaxValue;
+            for (int i = 0; i < _homeDragTiles.Count; i++)
+            {
+                Rectangle r = _homeDragTiles[i];
+                if (r.Contains(p)) { best = i; bestDistance = -1; break; }
+                long dx = p.X - (r.X + r.Width / 2);
+                long dy = p.Y - (r.Y + r.Height / 2);
+                long d = dx * dx + dy * dy;
+                if (d < bestDistance) { bestDistance = d; best = i; }
+            }
+            _homeDragTarget = best;
+        }
+
+        private void HomeDragTimer_Tick(object sender, EventArgs e)
+        {
+            PollHomePhysicalPointer();
+        }
+
+        private void PollHomePhysicalPointer()
+        {
+            if (_homeDragId == null) return;
+            bool held = (Control.MouseButtons & MouseButtons.Left) != 0;
+            if (held)
+            {
+                _homePhysicalHold = true;
+                Point p = PointToClient(Cursor.Position);
+                if (!_homeDragging)
+                {
+                    if (Math.Max(Math.Abs(p.X - _homeDragStart.X), Math.Abs(p.Y - _homeDragStart.Y)) < 5) return;
+                    _homeDragging = true;
+                    _hoverId = null;
+                    Cursor = Cursors.SizeNS;
+                    _tip.SetToolTip(this, "");
+                }
+                _homeDragLastPoint = p;
+                UpdateHomeDragTarget(p);
+                Invalidate();
+                return;
+            }
+            if (!_homePhysicalHold) return;
+            _homePhysicalHold = false;
+            string id = _homeDragId;
+            bool moved = _homeDragging;
+            int target = _homeDragTarget;
+            _homeDragId = null;
+            _homeDragging = false;
+            _homeDragTimer.Stop();
+            try { Capture = false; } catch { }
+            Cursor = Cursors.Default;
+            _hoverId = null;
+            _pressedRegion = null;
+            if (moved) CommitHomeDrag(id, target);
+            Invalidate();
+        }
+
+        private void CommitHomeDrag(string id, int target)
+        {
+            if (_homeDragIds == null) return;
+            int from = _homeDragIds.IndexOf(id);
+            if (from < 0) return;
+            int visible = Math.Min(_homeDragTiles.Count, _homeDragIds.Count);
+            if (target < 0) target = 0;
+            if (target >= visible) target = visible - 1;
+            if (target == from) return;
+            List<string> moved = TrackingReorder.MoveId(_homeDragIds, from, target);
+            _host.ReorderTrackingTasks(moved);
         }
 
         protected override void OnResize(EventArgs e)
@@ -232,6 +406,7 @@ namespace WorkReminder
         /// </summary>
         private void DrawHomeTracking(Graphics g, Rectangle card, AppData data)
         {
+            _homeDragTiles.Clear();
             Ui.FillRounded(g, card, 20f, Theme.Card);
             Ui.DrawRounded(g, new RectangleF(card.X + 0.5f, card.Y + 0.5f, card.Width - 1f, card.Height - 1f), 20f, Theme.CardBorder, 1f);
             List<ScheduleItem> active = new List<ScheduleItem>();
@@ -311,6 +486,7 @@ namespace WorkReminder
                 int col = i % cols;
                 int rowIndex = i / cols;
                 RectangleF row = new RectangleF(card.X + 16 + col * (tileW + gapX), startY + rowIndex * rowStep, tileW, tileH);
+                _homeDragTiles.Add(Rectangle.Round(row));
                 string id = "home-track:" + item.Id;
                 bool hover = _hoverId == id;
                 if (hover) Ui.FillRounded(g, row, 9f, Theme.Hex("#F3F8F5"));
@@ -334,7 +510,12 @@ namespace WorkReminder
                     if (fillW > barW) fillW = barW;
                     Ui.FillGradient(g, new RectangleF(barX, barY, fillW, barH), barH / 2f, Theme.Mix(cc.Main, Color.White, 0.18f), cc.Main, 0f);
                 }
-                AddHit(Rectangle.Round(row), id, "点击更新「" + item.Title + "」的进展", delegate { _host.OpenProgressUpdate(item); });
+                int draggingFrom = _homeDragId == null || _homeDragIds == null ? -1 : _homeDragIds.IndexOf(_homeDragId);
+                if (_homeDragging && _homeDragTarget == i && draggingFrom != i)
+                {
+                    Ui.DrawRounded(g, new RectangleF(row.X + 1f, row.Y + 1f, row.Width - 2f, row.Height - 2f), 8f, Theme.Green, 2f);
+                }
+                AddHit(Rectangle.Round(row), id, "按住卡片拖动调整优先级 · 单击更新「" + item.Title + "」的进展", delegate { _host.OpenProgressUpdate(item); });
             }
         }
 
@@ -776,7 +957,12 @@ namespace WorkReminder
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) _tip.Dispose();
+            if (disposing)
+            {
+                _homeDragTimer.Stop();
+                _homeDragTimer.Dispose();
+                _tip.Dispose();
+            }
             base.Dispose(disposing);
         }
     }
