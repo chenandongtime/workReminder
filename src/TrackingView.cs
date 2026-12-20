@@ -22,6 +22,8 @@ namespace WorkReminder
         private int _dragTargetIndex = -1;
         private int _dragActiveCount;
         private int _dragLastMouseY;
+        private string _armedId;
+        private Point _armedStart;
         private int _tab; // 0 all, 1 active, 2 completed
         private int _scroll;
         private int _maxScroll;
@@ -96,21 +98,30 @@ namespace WorkReminder
             {
                 if (!_dragging)
                 {
-                    if (Math.Abs(e.Y - _dragStart.Y) < 5) return;
-                    _dragging = true;
-                    _dragLastMouseY = e.Y;
-                    _hoverId = null;
-                    Cursor = Cursors.SizeNS;
-                    _tip.SetToolTip(this, "");
-                    UpdateDragTarget(e.Y);
-                    _dragTimer.Start();
-                    Invalidate();
+                    if (!TrackingReorder.CrossedDragThreshold(_dragStart.Y, e.Y)) return;
+                    BeginActiveDrag(e.Y);
                     return;
                 }
                 _dragLastMouseY = e.Y;
                 UpdateDragTarget(e.Y);
                 Invalidate();
                 return;
+            }
+            if (_armedId != null)
+            {
+                if (TrackingReorder.CrossedDragThreshold(_armedStart.Y, e.Y))
+                {
+                    string idToDrag = _armedId;
+                    Point startPoint = _armedStart;
+                    _armedId = null;
+                    StartDrag(idToDrag, startPoint);
+                    if (_dragId != null) BeginActiveDrag(e.Y);
+                    return;
+                }
+                else
+                {
+                    return;
+                }
             }
             HitRegion h = HitAt(e.Location);
             string id = h != null ? h.Id : null;
@@ -141,21 +152,21 @@ namespace WorkReminder
             base.OnMouseDown(e);
             if (e.Button != MouseButtons.Left || _dragId != null) return;
             HitRegion h = HitAt(e.Location);
+            _armedId = null;
             if (h != null && h.Id.StartsWith("drag:"))
             {
-                _dragId = h.Id.Substring(5);
-                _dragStart = e.Location;
-                _dragging = false;
-                _dragLastMouseY = e.Y;
-                _dragTargetIndex = -1;
-                _pressedRegion = null;
-                List<ScheduleItem> active = GetActiveOrdered(_host.Data);
-                _dragFromIndex = active.FindIndex(delegate(ScheduleItem x) { return x.Id == _dragId; });
-                _dragActiveCount = active.Count;
-                if (_dragFromIndex < 0) { _dragId = null; return; }
-                try { Capture = true; } catch { }
-                _tip.SetToolTip(this, "");
+                StartDrag(h.Id.Substring(5), e.Location);
                 return;
+            }
+            if (h != null && h.Id.StartsWith("row:"))
+            {
+                string rid = h.Id.Substring(4);
+                if (IsActiveTracking(rid))
+                {
+                    _armedId = rid;
+                    _armedStart = e.Location;
+                    try { Capture = true; } catch { }
+                }
             }
             _pressedRegion = h;
         }
@@ -177,12 +188,15 @@ namespace WorkReminder
                 _hoverId = null;
                 _pressedRegion = null;
                 _dragFromIndex = -1;
+                _armedId = null;
                 if (moved) CommitDrag(id, target);
                 Invalidate();
                 return;
             }
+            _armedId = null;
             HitRegion pressed = _pressedRegion;
             _pressedRegion = null;
+            try { Capture = false; } catch { }
             if (e.Button != MouseButtons.Left || pressed == null) return;
             HitRegion released = HitAt(e.Location);
             if (released != null && released.Id == pressed.Id && pressed.Click != null) pressed.Click();
@@ -191,7 +205,7 @@ namespace WorkReminder
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
-            if (_dragId != null) return;
+            if (_dragId != null || _armedId != null) return;
             if (!_viewport.Contains(e.Location) || _maxScroll <= 0) return;
             int delta = -(e.Delta / 120) * 104;
             if (delta == 0) delta = e.Delta > 0 ? -26 : 26;
@@ -211,9 +225,55 @@ namespace WorkReminder
                 _dragId = null;
                 _dragging = false;
                 _dragTimer.Stop();
+                _dragFromIndex = -1;
+                _dragTargetIndex = -1;
+                _dragActiveCount = 0;
                 Cursor = Cursors.Default;
                 Invalidate();
             }
+            if (_armedId != null && !Capture)
+            {
+                _armedId = null;
+                _pressedRegion = null;
+            }
+        }
+
+        private void StartDrag(string id, Point start)
+        {
+            List<ScheduleItem> active = GetActiveOrdered(_host.Data);
+            _dragFromIndex = active.FindIndex(delegate(ScheduleItem x) { return x.Id == id; });
+            _dragActiveCount = active.Count;
+            _dragId = _dragFromIndex >= 0 ? id : null;
+            _dragStart = start;
+            _dragging = false;
+            _dragLastMouseY = start.Y;
+            _dragTargetIndex = -1;
+            _pressedRegion = null;
+            if (_dragId == null) return;
+            try { Capture = true; } catch { }
+            _tip.SetToolTip(this, "");
+        }
+
+        private void BeginActiveDrag(int currentY)
+        {
+            _dragging = true;
+            _dragLastMouseY = currentY;
+            _hoverId = null;
+            Cursor = Cursors.SizeNS;
+            _tip.SetToolTip(this, "");
+            UpdateDragTarget(currentY);
+            _dragTimer.Start();
+            Invalidate();
+        }
+
+        private bool IsActiveTracking(string id)
+        {
+            for (int i = 0; i < _host.Data.Items.Count; i++)
+            {
+                ScheduleItem item = _host.Data.Items[i];
+                if (item.Ongoing && item.TrackingProgress < 100 && item.Id == id) return true;
+            }
+            return false;
         }
 
         private static int CompareActive(ScheduleItem a, ScheduleItem b)
@@ -243,12 +303,7 @@ namespace WorkReminder
 
         private void UpdateDragTarget(int y)
         {
-            if (_dragActiveCount <= 0) { _dragTargetIndex = -1; return; }
-            double rel = y - (_viewport.Top - _scroll);
-            int idx = (int)Math.Floor(rel / (double)(RowH + RowGap));
-            if (idx < 0) idx = 0;
-            if (idx >= _dragActiveCount) idx = _dragActiveCount - 1;
-            _dragTargetIndex = idx;
+            _dragTargetIndex = TrackingReorder.TargetIndex(y, _viewport.Top, _scroll, RowH, RowGap, _dragActiveCount);
         }
 
         private void DragTimer_Tick(object sender, EventArgs e)
@@ -277,12 +332,9 @@ namespace WorkReminder
             if (target < 0) target = 0;
             if (target >= active.Count) target = active.Count - 1;
             if (target == from) return;
-            ScheduleItem moved = active[from];
-            active.RemoveAt(from);
-            active.Insert(target, moved);
             List<string> ids = new List<string>();
             for (int i = 0; i < active.Count; i++) ids.Add(active[i].Id);
-            _host.ReorderTrackingTasks(ids);
+            _host.ReorderTrackingTasks(TrackingReorder.MoveId(ids, from, target));
         }
 
         private List<ScheduleItem> BuildRows(AppData data, out int activeCount, out int doneCount)
@@ -355,7 +407,7 @@ namespace WorkReminder
                 AddHit(Rectangle.Round(tr), "tab:" + i, "", delegate { _tab = idx; _scroll = 0; Invalidate(); });
                 x += w + 8;
             }
-            string hint = _dragging ? "松开放置到绿色高亮位置" : "拖动左侧手柄调整顺序  ·  点击象限标签标记优先级";
+            string hint = _dragging ? "松开放置到绿色高亮位置" : "拖动左侧手柄或卡片空白处调整顺序  ·  点击象限标签标记优先级";
             Ui.Text(g, hint, Theme.Ui(8.3f, true), _dragging ? Theme.Green : Theme.TextMuted,
                 new RectangleF(pad, tabY, contentW - 4, 34), StringAlignment.Far, StringAlignment.Center, false);
 
@@ -450,7 +502,8 @@ namespace WorkReminder
             Ui.Shadow(g, new RectangleF(row.X, row.Y, row.Width, row.Height), 17f, hover ? 16 : 9, 4.5f, 2f);
             Ui.FillRounded(g, row, 17f, bg);
             Ui.DrawRounded(g, new RectangleF(row.X + 0.5f, row.Y + 0.5f, row.Width - 1f, row.Height - 1f), 17f, hover ? Theme.Hex("#DED8CA") : Theme.CardBorder, 1f);
-            AddHit(Rectangle.Intersect(row, view), "row:" + rid, "点击编辑跟踪任务", delegate { _host.OpenEdit(item); });
+            AddHit(Rectangle.Intersect(row, view), "row:" + rid,
+                done ? "点击编辑跟踪任务" : "按住卡片空白处拖动调整顺序，点击编辑跟踪任务", delegate { _host.OpenEdit(item); });
 
             if (!done)
             {

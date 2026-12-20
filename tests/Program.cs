@@ -62,6 +62,7 @@ namespace WorkReminder.Tests
             QueryTests();
             SchedulerTests();
             OngoingTaskTests();
+            TrackingReorderTests();
             PersistenceTests();
             Console.WriteLine();
             Console.WriteLine("PASSED " + _passed + "   FAILED " + _failed);
@@ -525,6 +526,99 @@ namespace WorkReminder.Tests
                 DataStore.ResetForDefault();
                 try { Directory.Delete(root, true); } catch { }
             }
+        }
+
+        private static void TrackingReorderTests()
+        {
+            Section("tracking reorder");
+
+            // A press on the card body only becomes a drag after deliberate vertical travel.
+            Check(!TrackingReorder.CrossedDragThreshold(100, 104), "4px vertical travel does not start drag");
+            Check(TrackingReorder.CrossedDragThreshold(100, 105), "5px downward travel starts drag");
+            Check(!TrackingReorder.CrossedDragThreshold(100, 96), "4px upward travel does not start drag");
+            Check(TrackingReorder.CrossedDragThreshold(100, 95), "5px upward travel starts drag");
+            Check(TrackingReorder.CrossedDragThreshold(100, 60), "large upward travel starts drag");
+            Check(TrackingReorder.CrossedDragThreshold(100, 160), "large downward travel starts drag");
+
+            Equal(TrackingReorder.TargetIndex(138, 138, 0, 122, 12, 5), 0, "pointer on first row targets index zero");
+            Equal(TrackingReorder.TargetIndex(138 + 122, 138, 0, 122, 12, 5), 0, "gap after a row still belongs to that row");
+            Equal(TrackingReorder.TargetIndex(138 + 134, 138, 0, 122, 12, 5), 1, "next row start targets index one");
+            Equal(TrackingReorder.TargetIndex(138 + 134 * 4, 138, 0, 122, 12, 5), 4, "fifth row targets last active index");
+            Equal(TrackingReorder.TargetIndex(138 + 134 * 20, 138, 0, 122, 12, 5), 4, "pointer below list clamps to last active row");
+            Equal(TrackingReorder.TargetIndex(20, 138, 0, 122, 12, 5), 0, "pointer above list clamps to first active row");
+            Equal(TrackingReorder.TargetIndex(172, 138, 100, 122, 12, 5), 1, "scrolled board accounts for scroll offset");
+            Equal(TrackingReorder.TargetIndex(138 + 134 * 2, 138, 100, 122, 12, 5), 2, "scrolled board maps lower row correctly");
+            Equal(TrackingReorder.TargetIndex(300, 138, 0, 122, 12, 0), -1, "empty active list has no drop target");
+
+            List<string> ids = new List<string> { "a", "b", "c", "d", "e" };
+            Equal(string.Join(",", TrackingReorder.MoveId(ids, 0, 2).ToArray()), "b,c,a,d,e", "drag top task down two positions");
+            Equal(string.Join(",", TrackingReorder.MoveId(ids, 2, 0).ToArray()), "c,a,b,d,e", "drag third task to top");
+            Equal(string.Join(",", TrackingReorder.MoveId(ids, 4, 1).ToArray()), "a,e,b,c,d", "drag last task to second position");
+            Equal(string.Join(",", TrackingReorder.MoveId(ids, 3, 4).ToArray()), "a,b,c,e,d", "drag task down one adjacent position");
+            Equal(string.Join(",", TrackingReorder.MoveId(ids, 1, 1).ToArray()), "a,b,c,d,e", "dropping on source index keeps order");
+            Equal(string.Join(",", TrackingReorder.MoveId(ids, 0, 99).ToArray()), "b,c,d,e,a", "over-range target clamps to bottom");
+            Equal(string.Join(",", TrackingReorder.MoveId(ids, -1, 2).ToArray()), "a,b,c,d,e", "invalid source index is ignored");
+            Equal(string.Join(",", TrackingReorder.MoveId(ids, 0, 2).ToArray()), "b,c,a,d,e", "move returns a new ordered list");
+            Equal(string.Join(",", ids.ToArray()), "a,b,c,d,e", "move does not mutate the input id list");
+            Check(TrackingReorder.MoveId(null, 0, 1).Count == 0, "null id list is handled");
+
+            ScheduleItem a = Ongoing("a", 0, 10);
+            ScheduleItem b = Ongoing("b", 1, 20);
+            ScheduleItem c = Ongoing("c", 2, 30);
+            ScheduleItem done = Ongoing("done", 9, 100);
+            ScheduleItem f = Ongoing("f", 3, 40);
+            ScheduleItem timed = Item("timed", D(2026, 12, 20, 15, 0), RepeatKind.None, 15);
+            timed.TrackingOrder = 7;
+            AppData board = new AppData();
+            board.Items.AddRange(new ScheduleItem[] { a, b, c, done, f, timed });
+            bool changed = TrackingReorder.AssignOrders(board, new List<string> { "c", "a", "b" });
+            Check(changed, "changed order reports persisted modification");
+            Equal(c.TrackingOrder, 0, "first listed task receives order zero");
+            Equal(a.TrackingOrder, 1, "second listed task receives order one");
+            Equal(b.TrackingOrder, 2, "third listed task receives order two");
+            Equal(f.TrackingOrder, 3, "unlisted active task is appended after listed tasks");
+            Equal(done.TrackingOrder, 9, "completed task order is untouched by active reorder");
+            Equal(timed.TrackingOrder, 7, "scheduled task order is untouched by active reorder");
+            Check(!TrackingReorder.AssignOrders(board, new List<string> { "c", "a", "b", "f" }), "same order returns no change");
+            Check(!TrackingReorder.AssignOrders(board, new List<string> { "c", "c", "a", "b", "f" }), "duplicate ids are ignored");
+            Check(!TrackingReorder.AssignOrders(board, new List<string>()), "empty order list does not modify tasks");
+            Check(!TrackingReorder.AssignOrders(null, new List<string> { "a" }), "null data is handled safely");
+
+            ScheduleItem x = Ongoing("x", 8, 10);
+            ScheduleItem y = Ongoing("y", 7, 10);
+            ScheduleItem z = Ongoing("z", 9, 10);
+            AppData partialBoard = new AppData();
+            partialBoard.Items.AddRange(new ScheduleItem[] { x, y, z });
+            Check(TrackingReorder.AssignOrders(partialBoard, new List<string> { "y" }), "partial id list still reorders");
+            Equal(y.TrackingOrder, 0, "listed task in partial list moves to zero");
+            Equal(x.TrackingOrder, 1, "first unlisted task follows at one");
+            Equal(z.TrackingOrder, 2, "second unlisted task follows at two");
+
+            AppData fresh = new AppData();
+            Equal(TrackingReorder.NextOrderForNew(fresh), 0, "first new tracking task gets starting order zero");
+            ScheduleItem first = Ongoing("first", 0, 10);
+            ScheduleItem second = Ongoing("second", 1, 10);
+            ScheduleItem oldDone = Ongoing("oldDone", -50, 100);
+            ScheduleItem oldTimed = Item("oldTimed", D(2026, 12, 20, 15, 0), RepeatKind.None, 15);
+            oldTimed.TrackingOrder = -99;
+            fresh.Items.AddRange(new ScheduleItem[] { first, second, oldDone, oldTimed });
+            Equal(TrackingReorder.NextOrderForNew(fresh), -1, "new or reopened task goes before current top active task");
+            first.TrackingOrder = int.MinValue;
+            Equal(TrackingReorder.NextOrderForNew(fresh), int.MinValue, "order arithmetic saturates at int minimum");
+            Equal(TrackingReorder.NextOrderForNew(null), 0, "null data has safe starting order");
+        }
+
+        private static ScheduleItem Ongoing(string title, int order, int progress)
+        {
+            ScheduleItem item = new ScheduleItem();
+            item.Title = title;
+            item.Id = title;
+            item.Ongoing = true;
+            item.Start = D(2026, 12, 20, 9, 0);
+            item.TrackingOrder = order;
+            item.TrackingProgress = progress;
+            item.TrackingUpdatedAtTicks = D(2026, 12, 20, 9, 0).Ticks;
+            return item;
         }
     }
 }
