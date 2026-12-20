@@ -1,0 +1,19 @@
+# Build outputs (rebuild with build.ps1)
+WorkReminder.exe
+*.pdb
+*.user
+bin/
+obj/
+tests/bin/
+
+# Local runtime profiles created by run-demo.bat or tests
+demo-profile/
+demo-data/
+*.corrupt-*.json
+
+# Diagnostics / temporary files
+error.log
+*.tmp
+*.bak
+.vs/
+.idea/
