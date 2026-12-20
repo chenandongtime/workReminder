@@ -128,7 +128,10 @@ namespace WorkReminder
             if (id != _hoverId)
             {
                 _hoverId = id;
-                Cursor = h != null ? Cursors.Hand : Cursors.Default;
+                if (h == null) Cursor = Cursors.Default;
+                else if (id.StartsWith("drag:")) Cursor = Cursors.SizeNS;
+                else if (id.StartsWith("row:") && IsActiveTracking(id.Substring(4))) Cursor = Cursors.SizeAll;
+                else Cursor = Cursors.Hand;
                 _tip.SetToolTip(this, h != null ? (h.Tip ?? "") : "");
                 Invalidate();
             }
@@ -165,6 +168,8 @@ namespace WorkReminder
                 {
                     _armedId = rid;
                     _armedStart = e.Location;
+                    Cursor = Cursors.SizeAll;
+                    Invalidate();
                     try { Capture = true; } catch { }
                 }
             }
@@ -197,6 +202,8 @@ namespace WorkReminder
             HitRegion pressed = _pressedRegion;
             _pressedRegion = null;
             try { Capture = false; } catch { }
+            Cursor = Cursors.Default;
+            Invalidate();
             if (e.Button != MouseButtons.Left || pressed == null) return;
             HitRegion released = HitAt(e.Location);
             if (released != null && released.Id == pressed.Id && pressed.Click != null) pressed.Click();
@@ -235,6 +242,8 @@ namespace WorkReminder
             {
                 _armedId = null;
                 _pressedRegion = null;
+                Cursor = Cursors.Default;
+                Invalidate();
             }
         }
 
@@ -407,8 +416,8 @@ namespace WorkReminder
                 AddHit(Rectangle.Round(tr), "tab:" + i, "", delegate { _tab = idx; _scroll = 0; Invalidate(); });
                 x += w + 8;
             }
-            string hint = _dragging ? "松开放置到绿色高亮位置" : "拖动左侧手柄或卡片空白处调整顺序  ·  点击象限标签标记优先级";
-            Ui.Text(g, hint, Theme.Ui(8.3f, true), _dragging ? Theme.Green : Theme.TextMuted,
+            string hint = _dragging ? "松开放置到绿色高亮位置" : "按住卡片拖动排序  ·  单击编辑  ·  点击象限标签标记优先级";
+            Ui.Text(g, hint, Theme.Ui(8.3f, true), _dragging ? Theme.Green : Theme.GreenDark,
                 new RectangleF(pad, tabY, contentW - 4, 34), StringAlignment.Far, StringAlignment.Center, false);
 
             Rectangle view = new Rectangle(pad, 138, contentW, Height - 138 - 24);
@@ -508,7 +517,7 @@ namespace WorkReminder
             if (!done)
             {
                 Rectangle grip = new Rectangle(row.X + 8, row.Y + 15, 31, 48);
-                bool hovDrag = _hoverId == "drag:" + rid || _dragId == rid;
+                bool hovDrag = _hoverId == "drag:" + rid || _hoverId == "row:" + rid || _dragId == rid;
                 if (hovDrag) Ui.FillRounded(g, grip, 10f, _dragging && _dragId == rid ? Theme.GreenSoft : Theme.Hex("#EFF5F1"));
                 Color dotColor = hovDrag ? Theme.Green : Theme.Hex("#A7B3AD");
                 for (int gy = 0; gy < 3; gy++)

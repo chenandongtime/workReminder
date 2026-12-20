@@ -9,6 +9,7 @@ namespace WorkReminder
     {
         private readonly MainForm _host;
         private readonly UiSelect _defaultReminder;
+        private readonly UiSelect _homeTop;
         private readonly UiToggle _sound;
         private readonly UiToggle _tray;
         private readonly UiToggle _autoStart;
@@ -34,6 +35,13 @@ namespace WorkReminder
             _defaultReminder.Size = new Size(224, 42);
             for (int i = 0; i < DefaultNames.Length; i++) _defaultReminder.Items.Add(new SelectOption(DefaultNames[i]));
             Controls.Add(_defaultReminder);
+
+            _homeTop = new UiSelect();
+            _homeTop.BackColor = Theme.Card;
+            _homeTop.MaxDropdownRows = 8;
+            _homeTop.Size = new Size(160, 42);
+            for (int i = 1; i <= 8; i++) _homeTop.Items.Add(new SelectOption("TOP " + i + " 项"));
+            Controls.Add(_homeTop);
 
             _sound = new UiToggle();
             _sound.BackColor = Theme.Card;
@@ -82,6 +90,12 @@ namespace WorkReminder
                 if (_loading) return;
                 _host.SetSoundEnabled(_sound.Checked);
             };
+            _homeTop.SelectedIndexChanged += delegate
+            {
+                if (_loading) return;
+                int count = _homeTop.SelectedIndex + 1;
+                if (count >= 1 && count <= 8) _host.SetHomeTrackingTop(count);
+            };
             _tray.CheckedChanged += delegate
             {
                 if (_loading) return;
@@ -115,6 +129,9 @@ namespace WorkReminder
             int idx = Array.IndexOf(DefaultValues, _host.Data.Settings.DefaultReminderMinutes);
             if (idx < 0) idx = 2;
             _defaultReminder.SelectedIndex = idx;
+            int top = _host.Data.Settings.HomeTrackingTop;
+            if (top < 1 || top > 8) top = 5;
+            _homeTop.SelectedIndex = top - 1;
             _sound.Checked = _host.Data.Settings.SoundEnabled;
             _tray.Checked = _host.Data.Settings.MinimizeToTrayOnClose;
             _autoStart.Checked = StartupManager.IsEnabled();
@@ -152,6 +169,7 @@ namespace WorkReminder
             _cardStartup = new Rectangle(x, 280, w, 172);
             _cardData = new Rectangle(x, 466, w, 198);
             _defaultReminder.Location = new Point(_cardPrefs.Right - 28 - _defaultReminder.Width, _cardPrefs.Y + 62);
+            _homeTop.Location = new Point(CardX + w - 30 - _homeTop.Width, 22);
             _sound.Location = new Point(_cardPrefs.Right - 30 - _sound.Width, _cardPrefs.Y + 119);
             _tray.Location = new Point(_cardStartup.Right - 30 - _tray.Width, _cardStartup.Y + 119);
             _autoStart.Location = new Point(_cardStartup.Right - 30 - _autoStart.Width, _cardStartup.Y + 62);
@@ -168,6 +186,8 @@ namespace WorkReminder
             int w = CardW;
             Ui.Text(g, "设置", Theme.Ui(23f, true), Theme.Text, new RectangleF(CardX, 12, 300, 40), StringAlignment.Near, StringAlignment.Center, false);
             Ui.Text(g, "让提醒更贴合你的工作节奏，所有偏好都会自动保存", Theme.Ui(9.3f), Theme.TextSoft, new RectangleF(CardX + 1, 51, w - 2, 26), StringAlignment.Near, StringAlignment.Center, true);
+            Ui.Text(g, "首页持续跟踪显示", Theme.Ui(9f, true), Theme.TextSoft,
+                new RectangleF(_homeTop.Left - 140, _homeTop.Top, 130, _homeTop.Height), StringAlignment.Far, StringAlignment.Center, false);
 
             DrawSection(g, _cardPrefs, Theme.IcoBell, Theme.Green, Theme.GreenSoft, "提醒偏好");
             DrawSection(g, _cardStartup, Theme.IcoSettings, Theme.Hex("#4E61B5"), Theme.Hex("#EBEEFA"), "启动与托盘");

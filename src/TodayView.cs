@@ -253,6 +253,13 @@ namespace WorkReminder
                 if (c != 0) return c;
                 return string.Compare(a.Title, b.Title, StringComparison.CurrentCulture);
             });
+            // Respect the user's TOP N preference, while still fitting the available panel
+            // capacity on narrower windows. The full ranked list always remains one click away.
+            int topLimit = data.Settings.HomeTrackingTop;
+            if (topLimit < 1 || topLimit > 8) topLimit = 5;
+            int cols = card.Width >= 380 ? 2 : 1;
+            int capacity = cols == 2 ? 8 : 4;
+            int shown = Math.Min(capacity, Math.Min(topLimit, active.Count));
 
             Ui.Circle(g, card.X + 35f, card.Y + 28f, 14f, Theme.GreenSoft);
             Ui.Icon(g, Theme.IcoSync, 9.8f, Theme.Green, card.X + 21f, card.Y + 14f, 28f, 28f);
@@ -261,7 +268,10 @@ namespace WorkReminder
             if (active.Count > 0)
             {
                 float countX = card.X + 57 + Ui.Measure(g, "持续跟踪", tf) + 7;
-                Ui.Text(g, active.Count + " 项进行中", Theme.Ui(8.1f), Theme.TextMuted, new RectangleF(countX, card.Y + 16, 90, 23), StringAlignment.Near, StringAlignment.Center, false);
+                string summary = active.Count > shown
+                    ? "TOP " + shown + " · 共 " + active.Count + " 项进行中"
+                    : active.Count + " 项进行中";
+                Ui.Text(g, summary, Theme.Ui(8.1f), Theme.TextMuted, new RectangleF(countX, card.Y + 16, 190, 23), StringAlignment.Near, StringAlignment.Center, false);
             }
             Rectangle link = new Rectangle(card.Right - 78, card.Y + 13, 54, 29);
             bool hoverAll = _hoverId == "home-track-all";
@@ -284,10 +294,8 @@ namespace WorkReminder
                 return;
             }
 
-            // The enlarged panel uses two compact columns. On the default 1400x920 window it
-            // shows eight active tasks at once, with full titles still available as tooltips.
-            int cols = card.Width >= 380 ? 2 : 1;
-            int shown = Math.Min(cols == 2 ? 8 : 4, active.Count);
+            // The enlarged panel uses two compact columns. It shows the configured TOP N
+            // (up to eight here), with full titles still available as tooltips.
             float gapX = 10f;
             float tileW = (card.Width - 32f - gapX * (cols - 1)) / cols;
             int tileH = 30;

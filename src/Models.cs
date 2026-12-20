@@ -109,6 +109,8 @@ namespace WorkReminder
         public int DefaultReminderMinutes { get; set; }
         public bool SoundEnabled { get; set; }
         public bool MinimizeToTrayOnClose { get; set; }
+        /// <summary>How many top-priority ongoing tasks the Today panel shows (1-8).</summary>
+        public int HomeTrackingTop { get; set; }
         /// <summary>Last floating-orb window position in screen pixels; remembered across launches.</summary>
         public bool OrbPositionSaved { get; set; }
         public int OrbX { get; set; }
@@ -119,6 +121,7 @@ namespace WorkReminder
             DefaultReminderMinutes = 15;
             SoundEnabled = true;
             MinimizeToTrayOnClose = true;
+            HomeTrackingTop = 5;
             OrbPositionSaved = false;
             OrbX = 0;
             OrbY = 0;
