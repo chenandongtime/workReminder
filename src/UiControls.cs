@@ -873,4 +873,124 @@ namespace WorkReminder
             Ui.Icon(g, icon, 9f, hover ? Theme.Text : Theme.TextSoft, r.X, r.Y + 1, r.Width, r.Height);
         }
     }
+
+    /// <summary>Owner-drawn 0-100 slider used for manual progress updates.</summary>
+    public class UiSlider : Control
+    {
+        private int _value;
+        private bool _hover;
+        private bool _dragging;
+        private const int Pad = 18;
+        public event EventHandler ValueChanged;
+        public Color AccentColor { get; set; }
+
+        public int Value
+        {
+            get { return _value; }
+            set
+            {
+                int v = Math.Max(0, Math.Min(100, value));
+                if (_value == v) return;
+                _value = v;
+                Invalidate();
+                EventHandler h = ValueChanged;
+                if (h != null) h(this, EventArgs.Empty);
+            }
+        }
+
+        public UiSlider()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            BackColor = Theme.Card;
+            AccentColor = Theme.Green;
+            Height = 38;
+            Cursor = Cursors.Hand;
+            TabStop = true;
+        }
+
+        private void SetFromX(int x)
+        {
+            float usable = Math.Max(1, Width - Pad * 2);
+            int v = (int)Math.Round((x - Pad) / usable * 100f);
+            Value = v;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; if (!_dragging) Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left) return;
+            Focus();
+            _dragging = true;
+            try { Capture = true; } catch { }
+            SetFromX(e.X);
+            Invalidate();
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (_dragging) SetFromX(e.X);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (!_dragging) return;
+            _dragging = false;
+            try { Capture = false; } catch { }
+            Invalidate();
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            if (!Focused) return;
+            int step = e.Delta > 0 ? 5 : -5;
+            Value = _value + step;
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.KeyCode == Keys.Left || e.KeyCode == Keys.Down) { Value = _value - (e.Shift ? 10 : 1); e.Handled = true; }
+            else if (e.KeyCode == Keys.Right || e.KeyCode == Keys.Up) { Value = _value + (e.Shift ? 10 : 1); e.Handled = true; }
+            else if (e.KeyCode == Keys.PageDown) { Value = _value - 10; e.Handled = true; }
+            else if (e.KeyCode == Keys.PageUp) { Value = _value + 10; e.Handled = true; }
+            else if (e.KeyCode == Keys.Home) { Value = 0; e.Handled = true; }
+            else if (e.KeyCode == Keys.End) { Value = 100; e.Handled = true; }
+        }
+
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+        protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            Ui.Prepare(g);
+            Color accent = Enabled ? AccentColor : Theme.Hex("#A9C5BA");
+            float trackX = Pad;
+            float trackW = Math.Max(10, Width - Pad * 2);
+            float h = 8f;
+            float y = (Height - h) / 2f;
+            Ui.FillRounded(g, new RectangleF(trackX, y, trackW, h), h / 2f, Theme.Hex("#E4EDE8"));
+            if (_value > 0)
+            {
+                float fillW = Math.Max(h, trackW * _value / 100f);
+                if (fillW > trackW) fillW = trackW;
+                Ui.FillGradient(g, new RectangleF(trackX, y, fillW, h), h / 2f, Theme.Mix(accent, Color.White, 0.20f), accent, 0f);
+            }
+            float cx = trackX + trackW * _value / 100f;
+            float cy = Height / 2f;
+            float r = _dragging ? 11.5f : (_hover ? 11f : 10.5f);
+            Ui.Circle(g, cx, cy + 1.6f, r + 0.8f, Color.FromArgb(34, Theme.GreenDark));
+            Ui.Circle(g, cx, cy, r, Color.White);
+            Ui.CircleOutline(g, cx, cy, r - 1f, accent, 2.2f);
+            if (_value > 0) Ui.Circle(g, cx, cy, 3.6f, accent);
+            if (Focused && ShowFocusCues) Ui.DrawRounded(g, new RectangleF(1f, 2f, Width - 2f, Height - 4f), 10f, Theme.Alpha(accent, 80), 1f);
+        }
+    }
 }

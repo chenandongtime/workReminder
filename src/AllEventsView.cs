@@ -185,6 +185,7 @@ namespace WorkReminder
             for (int i = 0; i < data.Items.Count; i++)
             {
                 ScheduleItem item = data.Items[i];
+                if (item.Ongoing) continue;
                 if (category != null && item.Category != category) continue;
                 if (query.Length > 0)
                 {

@@ -61,6 +61,7 @@ namespace WorkReminder.Tests
             RecurrenceTests();
             QueryTests();
             SchedulerTests();
+            OngoingTaskTests();
             PersistenceTests();
             Console.WriteLine();
             Console.WriteLine("PASSED " + _passed + "   FAILED " + _failed);
@@ -436,6 +437,81 @@ namespace WorkReminder.Tests
                 File.WriteAllText(weird, "{\"Version\":1,\"Items\":[{\"Id\":\"\",\"Title\":null,\"StartTicks\":1,\"Repeat\":99,\"ReminderMinutes\":1234,\"Category\":\"nope\"}],\"Records\":null,\"Settings\":null}", Encoding.UTF8);
                 AppData w = DataStore.Import(weird);
                 Check(w.Items.Count == 1 && w.Items[0].Category == "other" && w.Items[0].Repeat == RepeatKind.None && w.Items[0].ReminderMinutes == -1 && w.Settings != null && w.Records != null, "invalid fields normalized safely");
+            }
+            finally
+            {
+                DataStore.ResetForDefault();
+                try { Directory.Delete(root, true); } catch { }
+            }
+        }
+
+        private static void OngoingTaskTests()
+        {
+            Section("ongoing tracking tasks");
+            ScheduleItem ongoing = Item("长期用户调研", D(2026, 12, 19, 9, 0), RepeatKind.None, 15);
+            ongoing.Ongoing = true;
+            ongoing.Category = "study";
+            Check(!ScheduleEngine.OccursOn(ongoing, D(2026, 12, 19)), "ongoing task never occurs on calendar");
+            Check(!ScheduleEngine.OccursOn(ongoing, D(2026, 12, 20)), "ongoing task excluded from future dates");
+            Equal(Next(ongoing, D(2026, 12, 18, 0, 0)), (DateTime?)null, "ongoing task has no next occurrence");
+            Equal(ScheduleEngine.GetOccurrencesBetween(ongoing, D(2026, 12, 1), D(2027, 1, 1)).Count, 0, "ongoing task range query empty");
+
+            AppData data = new AppData();
+            ScheduleItem timed = Item("今日例会", D(2026, 12, 20, 15, 0), RepeatKind.None, 15);
+            data.Items.Add(timed);
+            data.Items.Add(ongoing);
+            Check(ScheduleEngine.GetOccurrencesOnDate(data, D(2026, 12, 19)).Count == 0, "ongoing task absent from daily agenda");
+            Check(ScheduleEngine.GetUpcomingInstances(data, D(2026, 12, 1), D(2027, 1, 1)).Count == 1, "ongoing task absent from upcoming instances");
+            Check(ScheduleEngine.GetPreviousOverdue(data, D(2026, 12, 20)).Count == 0, "ongoing task never becomes overdue");
+            OccurrenceView nxt = ScheduleEngine.GetNextUpcoming(data, D(2026, 12, 20, 14, 0));
+            Check(nxt != null && nxt.Item.Id == timed.Id, "next upcoming ignores ongoing task");
+
+            // Even if stale reminder metadata is present, the scheduler must never alert for it.
+            ReminderScheduler scheduler = new ReminderScheduler(data);
+            Check(scheduler.Poll(D(2026, 12, 19, 8, 45)).Count == 0, "scheduler ignores ongoing task at its old start time");
+            Check(scheduler.Poll(D(2026, 12, 19, 9, 0)).Count == 0, "scheduler never fires for ongoing task");
+
+            OccurrenceRecord stale = ScheduleEngine.GetOrCreateRecord(data, ongoing.Id, ongoing.Start.Ticks);
+            stale.Completed = true;
+            ScheduleEngine.PruneRecords(data, ongoing);
+            Check(ScheduleEngine.FindRecord(data, ongoing.Id, ongoing.Start.Ticks) == null, "pruning an ongoing task removes stale occurrence records");
+
+            // Persistence and journal round-trip in an isolated profile.
+            string root = Path.Combine(Path.GetTempPath(), "WorkReminderOngoingTests_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            try
+            {
+                DataStore.Configure(root);
+                ongoing.TrackingProgress = 40;
+                ongoing.TrackingUpdatedAtTicks = D(2026, 12, 20, 16, 30).Ticks;
+                TrackingUpdate u1 = new TrackingUpdate();
+                u1.Progress = 20; u1.Note = "完成资料收集"; u1.UpdatedAtTicks = D(2026, 12, 20, 10, 0).Ticks;
+                TrackingUpdate u2 = new TrackingUpdate();
+                u2.Progress = 40; u2.Note = "整理访谈提纲\n准备第二轮沟通"; u2.UpdatedAtTicks = ongoing.TrackingUpdatedAtTicks;
+                ongoing.TrackingUpdates.Add(u1);
+                ongoing.TrackingUpdates.Add(u2);
+                AppData save = new AppData();
+                save.Items.Add(ongoing);
+                DataStore.Save(save);
+                string warning;
+                AppData loaded = DataStore.Load(out warning);
+                Check(warning == null && loaded.Items.Count == 1, "ongoing profile loads cleanly");
+                ScheduleItem got = loaded.Items[0];
+                Check(got.Ongoing, "ongoing flag roundtrip");
+                Equal(got.TrackingProgress, 40, "tracking progress roundtrip");
+                Equal(got.TrackingUpdatedAtTicks, ongoing.TrackingUpdatedAtTicks, "tracking updated timestamp roundtrip");
+                Equal(got.TrackingUpdates.Count, 2, "tracking journal count roundtrip");
+                Equal(got.TrackingUpdates[0].Note, "完成资料收集", "first progress note roundtrip");
+                Equal(got.TrackingUpdates[1].Progress, 40, "progress journal percentage roundtrip");
+                Equal(got.TrackingUpdates[1].Note, "整理访谈提纲\n准备第二轮沟通", "multiline progress note roundtrip");
+                Check(got.Repeat == RepeatKind.None && got.ReminderMinutes == -1, "ongoing task normalized without recurrence or alarm");
+
+                // Import a deliberately out-of-range profile; normalization makes it safe.
+                string odd = Path.Combine(root, "odd.json");
+                File.WriteAllText(odd, "{\"Version\":1,\"Items\":[{\"Id\":\"track1\",\"Title\":\"异常数据\",\"StartTicks\":" + ongoing.Start.Ticks + ",\"Ongoing\":true,\"TrackingProgress\":180,\"TrackingUpdates\":[{\"Progress\":-9,\"Note\":\"修正\",\"UpdatedAtTicks\":" + D(2026, 12, 20, 12, 0).Ticks + "}]}],\"Settings\":{},\"Records\":[]}", Encoding.UTF8);
+                AppData oddLoaded = DataStore.Import(odd);
+                Check(oddLoaded.Items[0].TrackingProgress == 100 && oddLoaded.Items[0].TrackingUpdates[0].Progress == 0, "invalid tracking progress clamped");
+                Check(oddLoaded.Items[0].Repeat == RepeatKind.None && oddLoaded.Items[0].ReminderMinutes == -1, "imported ongoing task forced non-alerting");
             }
             finally
             {

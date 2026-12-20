@@ -29,6 +29,7 @@ namespace WorkReminder
             for (int i = 0; i < _data.Items.Count; i++)
             {
                 ScheduleItem item = _data.Items[i];
+                if (item.Ongoing) continue;
                 if (item.ReminderMinutes < 0) continue;
 
                 // Occurrences that can matter now: a little in the past (grace / snooze) and

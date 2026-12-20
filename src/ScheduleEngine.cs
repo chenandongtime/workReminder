@@ -74,7 +74,7 @@ namespace WorkReminder
         /// <summary>Whether the template produces an occurrence on the given calendar date.</summary>
         public static bool OccursOn(ScheduleItem item, DateTime date)
         {
-            if (item == null) return false;
+            if (item == null || item.Ongoing) return false;
             DateTime d = date.Date;
             DateTime s = item.Start.Date;
             if (d < s) return false;
@@ -108,7 +108,7 @@ namespace WorkReminder
         /// <summary>First occurrence at or after fromInclusive, or null when there is none.</summary>
         public static DateTime? GetNextOccurrence(ScheduleItem item, DateTime fromInclusive)
         {
-            if (item == null) return null;
+            if (item == null || item.Ongoing) return null;
             DateTime start = item.Start;
             if (item.Repeat == RepeatKind.None)
             {
@@ -198,7 +198,7 @@ namespace WorkReminder
         public static List<DateTime> GetOccurrencesBetween(ScheduleItem item, DateTime fromInclusive, DateTime toExclusive)
         {
             List<DateTime> result = new List<DateTime>();
-            if (item == null || toExclusive <= fromInclusive) return result;
+            if (item == null || item.Ongoing || toExclusive <= fromInclusive) return result;
             if (item.Repeat == RepeatKind.None)
             {
                 DateTime s = item.Start;
@@ -302,6 +302,7 @@ namespace WorkReminder
             for (int i = 0; i < data.Items.Count; i++)
             {
                 ScheduleItem item = data.Items[i];
+                if (item.Ongoing) continue;
                 if (item.Repeat != RepeatKind.None) continue;
                 if (item.Start >= startOfToday) continue;
                 if (IsCompleted(data, item, item.Start)) continue;
@@ -324,6 +325,11 @@ namespace WorkReminder
         public static void PruneRecords(AppData data, ScheduleItem item)
         {
             if (data == null || item == null) return;
+            if (item.Ongoing)
+            {
+                data.Records.RemoveAll(delegate(OccurrenceRecord rec) { return rec.ItemId == item.Id; });
+                return;
+            }
             for (int i = data.Records.Count - 1; i >= 0; i--)
             {
                 OccurrenceRecord r = data.Records[i];

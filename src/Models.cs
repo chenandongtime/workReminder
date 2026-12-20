@@ -14,6 +14,21 @@ namespace WorkReminder
         Yearly = 5
     }
 
+    /// <summary>One timestamped progress journal entry for an ongoing tracking task.</summary>
+    public class TrackingUpdate
+    {
+        public int Progress { get; set; }
+        public string Note { get; set; }
+        public long UpdatedAtTicks { get; set; }
+
+        public TrackingUpdate()
+        {
+            Progress = 0;
+            Note = "";
+            UpdatedAtTicks = 0;
+        }
+    }
+
     /// <summary>A schedule template. Start is always local wall-clock time.</summary>
     public class ScheduleItem
     {
@@ -27,6 +42,13 @@ namespace WorkReminder
         public bool Important { get; set; }
         public long CreatedAtTicks { get; set; }
         public long UpdatedAtTicks { get; set; }
+        /// <summary>True for an ongoing task without a fixed date/time. Such items never alert or appear on the calendar.</summary>
+        public bool Ongoing { get; set; }
+        /// <summary>Manual completion percentage (0-100) for an ongoing task.</summary>
+        public int TrackingProgress { get; set; }
+        public long TrackingUpdatedAtTicks { get; set; }
+        /// <summary>Chronological journal of progress notes, oldest first.</summary>
+        public List<TrackingUpdate> TrackingUpdates { get; set; }
 
         [ScriptIgnore]
         public DateTime Start
@@ -44,6 +66,10 @@ namespace WorkReminder
             ReminderMinutes = 15;
             Category = "work";
             Important = false;
+            Ongoing = false;
+            TrackingProgress = 0;
+            TrackingUpdatedAtTicks = 0;
+            TrackingUpdates = new List<TrackingUpdate>();
             CreatedAtTicks = DateTime.Now.Ticks;
             UpdatedAtTicks = CreatedAtTicks;
         }
